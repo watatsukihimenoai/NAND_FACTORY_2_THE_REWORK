@@ -380,6 +380,15 @@ def _reject_json_constant(value: str):
     raise PacketFileError(f"Invalid non-standard JSON numeric value {value!r}.")
 
 
+def _next_version(manager: PacketManager, definition_id: str) -> int:
+    """Return the next sequential version using the manager's public API."""
+    try:
+        versions = manager.get_versions(definition_id)
+    except PacketNotFoundError:
+        return 1
+    return versions[-1] + 1
+
+
 class LibraryStorage:
     """Save and load packet definitions from one shared directory."""
 
@@ -552,10 +561,7 @@ class LibraryStorage:
                     remaining.append((path, definition))
                     continue
 
-                expected_version = max(
-                    manager._definitions.get(definition.id, {}),
-                    default=0,
-                ) + 1
+                expected_version = _next_version(manager, definition.id)
 
                 if definition.version != expected_version:
                     remaining.append((path, definition))
@@ -609,10 +615,7 @@ class LibraryStorage:
             if missing:
                 reason = "Missing dependencies: " + ", ".join(missing)
             else:
-                expected_version = max(
-                    manager._definitions.get(definition.id, {}),
-                    default=0,
-                ) + 1
+                expected_version = _next_version(manager, definition.id)
                 if definition.version > expected_version:
                     reason = (
                         f"Version gap: expected version {expected_version} "
