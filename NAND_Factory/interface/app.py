@@ -9,6 +9,7 @@ from core.circuit import Circuit, Connection
 from core.components import Component, ComponentType, PacketReference
 from core.ports import PortReference
 from core.validation import validate_circuit
+from core.simulation import SimulationEngine, SimulationError
 
 from interface.canvas import CircuitCanvas
 from interface.interactions import EditorInteractions
@@ -39,20 +40,39 @@ class NandFactoryApp(tk.Tk):
         self.packet_manager = PacketManager()
         self.circuit = self._build_demo_circuit()
 
+        self.simulation_engine = SimulationEngine()
+        self.simulation_state = None
+
         self._configure_styles()
-        self.input_values = {}
+
+        self.input_values = {
+            component.id: False
+            for component in self.circuit.components.values()
+            if component.type is ComponentType.INPUT
+        }
+
         self._build_layout()
+
+        # Evaluate the initial circuit immediately.
+        self._recalculate_simulation()
         
     def _toggle_input(self, component: Component) -> None:
         if component.type is not ComponentType.INPUT:
             return
+
         current = self.input_values.get(component.id, False)
         self.input_values[component.id] = not current
+
         self.canvas.set_input_values(self.input_values)
+
+        self._recalculate_simulation()
+
         value = int(self.input_values[component.id])
-        self.status_label.configure(
-            text=f"{component.id} set to {value}"
-        )
+
+        if self.simulation_state is not None:
+            self.status_label.configure(
+                text=f"{component.id} set to {value}"
+            )
 
     def _configure_styles(self) -> None:
         style = ttk.Style(self)
@@ -91,6 +111,53 @@ class NandFactoryApp(tk.Tk):
             padding=(10, 5),
             font=("Segoe UI", 9),
         )
+        
+    def _recalculate_simulation(self) -> bool:
+        """Evaluate the circuit and update all signal visuals."""
+
+        try:
+            self.simulation_state = self.simulation_engine.evaluate(
+                self.circuit,
+                input_values=self.input_values,
+                packet_library=self.packet_manager,
+            )
+
+        except (SimulationError, ValueError) as exc:
+            self.simulation_state = None
+
+            # Clear active signals when evaluation fails.
+            self.canvas.set_active_ports(set())
+
+            # Show unknown values on every OUTPUT block.
+            unknown_outputs = {
+                component.id: None
+                for component in self.circuit.components.values()
+                if component.type is ComponentType.OUTPUT
+            }
+
+            self.canvas.set_output_values(unknown_outputs)
+
+            self.status_label.configure(
+                text=f"Simulation error: {exc}"
+            )
+
+            return False
+
+        # Every port carrying a 1 becomes green.
+        active_ports = {
+            (reference.component_id, reference.port_id)
+            for reference, value in self.simulation_state.signals.items()
+            if value == 1
+        }
+
+        self.canvas.set_active_ports(active_ports)
+
+        # Update the displayed values on OUTPUT blocks.
+        self.canvas.set_output_values(
+            self.simulation_state.output_values
+        )
+
+        return True
     
     def _build_layout(self) -> None:
         root = ttk.Frame(
@@ -483,13 +550,13 @@ class NandFactoryApp(tk.Tk):
             self.canvas.redraw()
             return
 
-        self.canvas.redraw()
-        self.status_label.configure(
-            text=(
-                f"Connected {source.component_id}.{source.port_id} "
-                f"to {target.component_id}.{target.port_id}"
+        if self._recalculate_simulation():
+            self.status_label.configure(
+                text=(
+                    f"Connected {source.component_id}.{source.port_id} "
+                    f"to {target.component_id}.{target.port_id}"
+                )
             )
-        )
 
     def _disconnect_connection(self, connection_id: str) -> None:
         """Remove a connection from the backend circuit."""
@@ -501,15 +568,15 @@ class NandFactoryApp(tk.Tk):
         if connection is None:
             return
 
-        self.canvas.redraw()
-        self.status_label.configure(
-            text=(
-                f"Disconnected {connection.source.component_id}."
-                f"{connection.source.port_id} from "
-                f"{connection.target.component_id}."
-                f"{connection.target.port_id}"
+        if self._recalculate_simulation():
+            self.status_label.configure(
+                text=(
+                    f"Disconnected {connection.source.component_id}."
+                    f"{connection.source.port_id} from "
+                    f"{connection.target.component_id}."
+                    f"{connection.target.port_id}"
+                )
             )
-        )
     
     def run(self) -> None:
         self.mainloop()

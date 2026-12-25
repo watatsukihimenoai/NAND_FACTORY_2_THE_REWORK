@@ -31,7 +31,7 @@ class CircuitCanvas(tk.Canvas):
         "text": "#242421",
         "inactive": "#171717",
         "active": "#22A45A",
-        "wire": "#777773",
+        "wire": "#171717",
         "wire_active": "#22A45A",
         "wire_temporary": "#333333",
     }
@@ -48,6 +48,7 @@ class CircuitCanvas(tk.Canvas):
         self.packet_library = packet_library
         self.active_ports: set[tuple[str, str]] = set()
         self.input_values: dict[str, bool] = {}
+        self.output_values: dict[str, int | None] = {}
         self.selected_component_id: str | None = None
         self.temporary_wire: tuple[tuple[float, float], tuple[float, float]] | None = None
 
@@ -65,7 +66,11 @@ class CircuitCanvas(tk.Canvas):
     def set_input_values(self, values: dict[str, bool]) -> None:
         self.input_values = dict(values)
         self.redraw()
-
+    
+    def set_output_values(self, values: dict[str, int | None]) -> None:
+        self.output_values = dict(values)
+        self.redraw()
+        
     def set_selected_component(self, component_id: str | None) -> None:
         self.selected_component_id = component_id
         self.redraw()
@@ -284,6 +289,19 @@ class CircuitCanvas(tk.Canvas):
             value = int(self.input_values.get(component.id, False))
             return f"INPUT  {value}"
 
+        if component.type is ComponentType.OUTPUT:
+            value = self.output_values.get(component.id)
+
+            if value is None:
+                value_text = "?"
+            else:
+                value_text = str(value)
+
+            if custom_label:
+                return f"{custom_label}  {value_text}"
+
+            return f"OUTPUT  {value_text}"
+
         if custom_label:
             return str(custom_label)
 
@@ -294,7 +312,7 @@ class CircuitCanvas(tk.Canvas):
             return f"PACKET v{component.packet_reference.version}"
 
         return component.type.value.upper()
-
+    
     def _draw_component(self, component: Component) -> None:
         x, y = component.x, component.y
 
