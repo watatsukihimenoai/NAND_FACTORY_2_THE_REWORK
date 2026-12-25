@@ -39,7 +39,19 @@ class NandFactoryApp(tk.Tk):
         self.circuit = self._build_demo_circuit()
 
         self._configure_styles()
+        self.input_values = {}
         self._build_layout()
+        
+    def _toggle_input(self, component: Component) -> None:
+        if component.type is not ComponentType.INPUT:
+            return
+        current = self.input_values.get(component.id, False)
+        self.input_values[component.id] = not current
+        self.canvas.set_input_values(self.input_values)
+        value = int(self.input_values[component.id])
+        self.status_label.configure(
+            text=f"{component.id} set to {value}"
+        )
 
     def _configure_styles(self) -> None:
         style = ttk.Style(self)
@@ -142,6 +154,7 @@ class NandFactoryApp(tk.Tk):
             self.canvas,
             self._place_component,
             self._show_properties,
+            self._toggle_input,
         )
 
     def _on_tool_selected(self, tool: str | None) -> None:
@@ -197,6 +210,9 @@ class NandFactoryApp(tk.Tk):
             x=x,
             y=y,
         )
+        if component_type is ComponentType.INPUT:
+            self.input_values[component_id] = False
+            self.canvas.set_input_values(self.input_values)
 
         self.canvas.set_selected_component(component_id)
 

@@ -43,6 +43,7 @@ class CircuitCanvas(tk.Canvas):
         self.circuit = circuit
         self.packet_library = packet_library
         self.active_ports: set[tuple[str, str]] = set()
+        self.input_values: dict[str, bool] = {}
         self.selected_component_id: str | None = None
 
         self.bind("<Configure>", self._on_resize)
@@ -55,6 +56,10 @@ class CircuitCanvas(tk.Canvas):
     def set_active_ports(self, active_ports) -> None:
         """Update active port indicators from the simulation layer."""
         self.active_ports = set(active_ports)
+        self.redraw()
+    
+    def set_input_values(self, values: dict[str, bool]) -> None:
+        self.input_values = dict(values)
         self.redraw()
 
     def set_selected_component(self, component_id: str | None) -> None:
@@ -172,19 +177,19 @@ class CircuitCanvas(tk.Canvas):
             tags=("connection",),
         )
 
-    @staticmethod
-    def _display_label(component: Component) -> str:
+    
+    def _display_label(self, component: Component) -> str:
         custom_label = component.parameters.get("label")
-
+        if component.type is ComponentType.INPUT:
+            value = int(self.input_values.get(component.id, False))
+            return f"INPUT  {value}"
         if custom_label:
             return str(custom_label)
-
         if (
             component.type is ComponentType.PACKET
             and component.packet_reference
         ):
             return f"PACKET v{component.packet_reference.version}"
-
         return component.type.value.upper()
 
     def _draw_component(self, component: Component) -> None:
@@ -231,9 +236,13 @@ class CircuitCanvas(tk.Canvas):
             px, py = positions[port.id]
 
             active = (
-                component.id,
-                port.id,
-            ) in self.active_ports
+                (component.id, port.id) in self.active_ports
+                or (
+                    component.type is ComponentType.INPUT
+                    and port.id == "OUT"
+                    and self.input_values.get(component.id, False)
+                )
+            )
 
             color = (
                 self.COLORS["active"]
