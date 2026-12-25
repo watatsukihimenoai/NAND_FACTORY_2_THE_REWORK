@@ -8,6 +8,7 @@ from tkinter import ttk
 from core.circuit import Circuit, Connection
 from core.components import Component, ComponentType, PacketReference
 from core.ports import PortReference
+from core.validation import validate_circuit
 
 from interface.canvas import CircuitCanvas
 from interface.interactions import EditorInteractions
@@ -90,7 +91,7 @@ class NandFactoryApp(tk.Tk):
             padding=(10, 5),
             font=("Segoe UI", 9),
         )
-
+    
     def _build_layout(self) -> None:
         root = ttk.Frame(
             self,
@@ -155,6 +156,9 @@ class NandFactoryApp(tk.Tk):
             self._place_component,
             self._show_properties,
             self._toggle_input,
+            self._create_connection,
+            self._disconnect_connection,
+            lambda message: self.status_label.configure(text=message),
         )
 
     def _on_tool_selected(self, tool: str | None) -> None:
@@ -428,5 +432,84 @@ class NandFactoryApp(tk.Tk):
 
         return circuit
 
+    def _next_connection_id(self) -> str:
+        index = 1
+
+        while f"connection_{index}" in self.circuit.connections:
+            index += 1
+
+        return f"connection_{index}"
+
+    def _create_connection(
+        self,
+        source: PortReference,
+        target: PortReference,
+    ) -> None:
+        """Create a backend connection only if the circuit remains valid."""
+
+        if source.component_id == target.component_id:
+            self.status_label.configure(
+                text="Connection rejected: a component cannot connect to itself"
+            )
+            return
+
+        for connection in self.circuit.connections.values():
+            if connection.target == target:
+                self.status_label.configure(
+                    text="Connection rejected: that input is already connected"
+                )
+                return
+
+        connection_id = self._next_connection_id()
+
+        connection = Connection(
+            connection_id,
+            source,
+            target,
+        )
+
+        self.circuit.connections[connection_id] = connection
+
+        errors = validate_circuit(
+            self.circuit,
+            self.packet_manager,
+        )
+
+        if errors:
+            del self.circuit.connections[connection_id]
+            self.status_label.configure(
+                text=f"Connection rejected: {errors[0]}"
+            )
+            self.canvas.redraw()
+            return
+
+        self.canvas.redraw()
+        self.status_label.configure(
+            text=(
+                f"Connected {source.component_id}.{source.port_id} "
+                f"to {target.component_id}.{target.port_id}"
+            )
+        )
+
+    def _disconnect_connection(self, connection_id: str) -> None:
+        """Remove a connection from the backend circuit."""
+        connection = self.circuit.connections.pop(
+            connection_id,
+            None,
+        )
+
+        if connection is None:
+            return
+
+        self.canvas.redraw()
+        self.status_label.configure(
+            text=(
+                f"Disconnected {connection.source.component_id}."
+                f"{connection.source.port_id} from "
+                f"{connection.target.component_id}."
+                f"{connection.target.port_id}"
+            )
+        )
+    
     def run(self) -> None:
         self.mainloop()

@@ -1,9 +1,10 @@
-
 """Mouse interactions for the circuit editor."""
+
+from core.ports import PortDirection, PortReference
 
 
 class EditorInteractions:
-    """Handle placement, selection, dragging and input toggling."""
+    """Handle placement, selection, dragging, wiring and input toggling."""
 
     DRAG_THRESHOLD = 3
 
@@ -13,11 +14,17 @@ class EditorInteractions:
         on_place_component,
         on_show_properties,
         on_toggle_input,
+        on_connect,
+        on_disconnect,
+        on_status,
     ):
         self.canvas = canvas
         self.on_place_component = on_place_component
         self.on_show_properties = on_show_properties
         self.on_toggle_input = on_toggle_input
+        self.on_connect = on_connect
+        self.on_disconnect = on_disconnect
+        self.on_status = on_status
 
         self.active_tool = None
 
@@ -25,6 +32,8 @@ class EditorInteractions:
         self.drag_start = None
         self.component_start = None
         self.dragged = False
+
+        self.drag_source_port = None
 
         canvas.bind("<Button-1>", self._on_press)
         canvas.bind("<B1-Motion>", self._on_drag)
@@ -35,6 +44,26 @@ class EditorInteractions:
         self.active_tool = tool
 
     def _on_press(self, event) -> None:
+        hit_port = self.canvas.port_at(event.x, event.y)
+
+        if hit_port is not None:
+            component, port = hit_port
+
+            if port.direction is PortDirection.OUTPUT:
+                self.drag_source_port = PortReference(
+                    component.id,
+                    port.id,
+                )
+                self.canvas.set_selected_component(component.id)
+
+                start = self.canvas.port_position(self.drag_source_port)
+                self.canvas.set_temporary_wire(start, (event.x, event.y))
+                self.on_status("Drag to an input triangle to connect")
+            else:
+                self.on_status("Connections must start from an output dot")
+
+            return
+
         component = self.canvas.component_at(event.x, event.y)
 
         if component is None:
@@ -59,6 +88,14 @@ class EditorInteractions:
         self.dragged = False
 
     def _on_drag(self, event) -> None:
+        if self.drag_source_port is not None:
+            start = self.canvas.port_position(self.drag_source_port)
+            self.canvas.set_temporary_wire(
+                start,
+                (event.x, event.y),
+            )
+            return
+
         if self.drag_component is None:
             return
 
@@ -80,11 +117,34 @@ class EditorInteractions:
         self.drag_component.x = original_x + dx
         self.drag_component.y = original_y + dy
 
-        # Connections follow automatically because they reference
-        # component IDs and port IDs, not fixed canvas coordinates.
         self.canvas.redraw()
 
     def _on_release(self, event) -> None:
+        if self.drag_source_port is not None:
+            source = self.drag_source_port
+            hit_port = self.canvas.port_at(event.x, event.y)
+
+            self.canvas.clear_temporary_wire()
+            self.drag_source_port = None
+
+            if hit_port is None:
+                self.on_status("Connection cancelled")
+                return
+
+            target_component, target_port = hit_port
+
+            if target_port.direction is not PortDirection.INPUT:
+                self.on_status("A connection must end at an input triangle")
+                return
+
+            target = PortReference(
+                target_component.id,
+                target_port.id,
+            )
+
+            self.on_connect(source, target)
+            return
+
         component = self.drag_component
 
         if component is None:
@@ -101,14 +161,19 @@ class EditorInteractions:
     def _on_right_click(self, event) -> None:
         component = self.canvas.component_at(event.x, event.y)
 
-        if component is None:
-            self.canvas.set_selected_component(None)
+        if component is not None:
+            self.canvas.set_selected_component(component.id)
+            self.on_show_properties(
+                component,
+                event.x_root,
+                event.y_root,
+            )
             return
 
-        self.canvas.set_selected_component(component.id)
+        connection_id = self.canvas.connection_at(event.x, event.y)
 
-        self.on_show_properties(
-            component,
-            event.x_root,
-            event.y_root,
-        )
+        if connection_id is not None:
+            self.on_disconnect(connection_id)
+            return
+
+        self.canvas.set_selected_component(None)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 
 from core.circuit import Circuit
@@ -18,6 +19,8 @@ class CircuitCanvas(tk.Canvas):
     GRID_SIZE = 24
     INPUT_TRIANGLE_DEPTH = 11
     OUTPUT_DOT_RADIUS = 4
+    PORT_HIT_RADIUS = 10
+    WIRE_HIT_TOLERANCE = 7
 
     COLORS = {
         "background": "#EEEEEC",
@@ -30,6 +33,7 @@ class CircuitCanvas(tk.Canvas):
         "active": "#22A45A",
         "wire": "#777773",
         "wire_active": "#22A45A",
+        "wire_temporary": "#333333",
     }
 
     def __init__(self, master, circuit: Circuit, packet_library=None, **kwargs):
@@ -45,6 +49,7 @@ class CircuitCanvas(tk.Canvas):
         self.active_ports: set[tuple[str, str]] = set()
         self.input_values: dict[str, bool] = {}
         self.selected_component_id: str | None = None
+        self.temporary_wire: tuple[tuple[float, float], tuple[float, float]] | None = None
 
         self.bind("<Configure>", self._on_resize)
         self.redraw()
@@ -54,16 +59,24 @@ class CircuitCanvas(tk.Canvas):
         self.redraw()
 
     def set_active_ports(self, active_ports) -> None:
-        """Update active port indicators from the simulation layer."""
         self.active_ports = set(active_ports)
         self.redraw()
-    
+
     def set_input_values(self, values: dict[str, bool]) -> None:
         self.input_values = dict(values)
         self.redraw()
 
     def set_selected_component(self, component_id: str | None) -> None:
         self.selected_component_id = component_id
+        self.redraw()
+
+    def set_temporary_wire(self, start, end) -> None:
+        """Display a temporary wire between two canvas coordinates."""
+        self.temporary_wire = (start, end)
+        self.redraw()
+
+    def clear_temporary_wire(self) -> None:
+        self.temporary_wire = None
         self.redraw()
 
     def _on_resize(self, _event=None) -> None:
@@ -74,10 +87,17 @@ class CircuitCanvas(tk.Canvas):
         self._draw_grid()
 
         for connection in self.circuit.connections.values():
-            self._draw_connection(connection.source, connection.target)
+            self._draw_connection(
+                connection.id,
+                connection.source,
+                connection.target,
+            )
 
         for component in self.circuit.components.values():
             self._draw_component(component)
+
+        if self.temporary_wire is not None:
+            self._draw_temporary_wire(*self.temporary_wire)
 
     def _draw_grid(self) -> None:
         width = max(self.winfo_width(), 1)
@@ -134,7 +154,8 @@ class CircuitCanvas(tk.Canvas):
 
         return positions
 
-    def _port_position(self, reference: PortReference):
+    def port_position(self, reference: PortReference):
+        """Return the canvas position of a referenced port."""
         component = self.circuit.components.get(reference.component_id)
 
         if component is None:
@@ -142,20 +163,48 @@ class CircuitCanvas(tk.Canvas):
 
         return self._port_positions(component).get(reference.port_id)
 
-    def _draw_connection(
-        self,
-        source: PortReference,
-        target: PortReference,
-    ) -> None:
-        start = self._port_position(source)
-        end = self._port_position(target)
+    def port_at(self, x: float, y: float):
+        """Return (component, port definition) when a port is hit."""
+        for component in reversed(list(self.circuit.components.values())):
+            positions = self._port_positions(component)
 
-        if start is None or end is None:
-            return
+            for port in self._component_ports(component):
+                px, py = positions[port.id]
 
+                if port.direction is PortDirection.INPUT:
+                    hit = (
+                        px - 5 <= x <= px + self.INPUT_TRIANGLE_DEPTH + 5
+                        and abs(y - py) <= self.PORT_HIT_RADIUS
+                    )
+                else:
+                    hit = (
+                        math.hypot(x - px, y - py)
+                        <= self.OUTPUT_DOT_RADIUS + self.PORT_HIT_RADIUS
+                    )
+
+                if hit:
+                    return component, port
+
+        return None
+
+    @staticmethod
+    def _wire_points(start, end):
         sx, sy = start
         ex, ey = end
         middle_x = (sx + ex) / 2
+        return (sx, sy, middle_x, sy, middle_x, ey, ex, ey)
+
+    def _draw_connection(
+        self,
+        connection_id: str,
+        source: PortReference,
+        target: PortReference,
+    ) -> None:
+        start = self.port_position(source)
+        end = self.port_position(target)
+
+        if start is None or end is None:
+            return
 
         active = (
             (source.component_id, source.port_id) in self.active_ports
@@ -163,10 +212,7 @@ class CircuitCanvas(tk.Canvas):
         )
 
         self.create_line(
-            sx, sy,
-            middle_x, sy,
-            middle_x, ey,
-            ex, ey,
+            *self._wire_points(start, end),
             fill=(
                 self.COLORS["wire_active"]
                 if active else self.COLORS["wire"]
@@ -174,22 +220,79 @@ class CircuitCanvas(tk.Canvas):
             width=3 if active else 2,
             capstyle=tk.ROUND,
             joinstyle=tk.ROUND,
-            tags=("connection",),
+            tags=("connection", f"connection:{connection_id}"),
         )
 
-    
+    def _draw_temporary_wire(self, start, end) -> None:
+        self.create_line(
+            *self._wire_points(start, end),
+            fill=self.COLORS["wire_temporary"],
+            width=2,
+            dash=(5, 3),
+            capstyle=tk.ROUND,
+            joinstyle=tk.ROUND,
+            tags=("temporary_wire",),
+        )
+
+    @staticmethod
+    def _distance_to_segment(px, py, ax, ay, bx, by) -> float:
+        dx = bx - ax
+        dy = by - ay
+
+        if dx == 0 and dy == 0:
+            return math.hypot(px - ax, py - ay)
+
+        amount = (
+            (px - ax) * dx + (py - ay) * dy
+        ) / (dx * dx + dy * dy)
+        amount = max(0.0, min(1.0, amount))
+
+        nearest_x = ax + amount * dx
+        nearest_y = ay + amount * dy
+
+        return math.hypot(px - nearest_x, py - nearest_y)
+
+    def connection_at(self, x: float, y: float) -> str | None:
+        """Return the ID of a wire close to the given canvas position."""
+        for connection in reversed(list(self.circuit.connections.values())):
+            start = self.port_position(connection.source)
+            end = self.port_position(connection.target)
+
+            if start is None or end is None:
+                continue
+
+            points = self._wire_points(start, end)
+            segments = (
+                (points[0], points[1], points[2], points[3]),
+                (points[2], points[3], points[4], points[5]),
+                (points[4], points[5], points[6], points[7]),
+            )
+
+            for ax, ay, bx, by in segments:
+                distance = self._distance_to_segment(
+                    x, y, ax, ay, bx, by
+                )
+                if distance <= self.WIRE_HIT_TOLERANCE:
+                    return connection.id
+
+        return None
+
     def _display_label(self, component: Component) -> str:
         custom_label = component.parameters.get("label")
+
         if component.type is ComponentType.INPUT:
             value = int(self.input_values.get(component.id, False))
             return f"INPUT  {value}"
+
         if custom_label:
             return str(custom_label)
+
         if (
             component.type is ComponentType.PACKET
             and component.packet_reference
         ):
             return f"PACKET v{component.packet_reference.version}"
+
         return component.type.value.upper()
 
     def _draw_component(self, component: Component) -> None:
@@ -204,7 +307,6 @@ class CircuitCanvas(tk.Canvas):
         bottom = y + half_h
 
         tag = f"component:{component.id}"
-
         selected = component.id == self.selected_component_id
 
         outline = (
@@ -221,7 +323,6 @@ class CircuitCanvas(tk.Canvas):
             tags=("component", tag),
         )
 
-        # Center the component's label inside the block.
         self.create_text(
             x, y,
             text=self._display_label(component),
@@ -253,7 +354,6 @@ class CircuitCanvas(tk.Canvas):
             port_tag = f"port:{component.id}:{port.id}"
 
             if port.direction is PortDirection.INPUT:
-                # Integrated triangular notch pointing inward.
                 depth = self.INPUT_TRIANGLE_DEPTH
 
                 self.create_polygon(
@@ -264,9 +364,7 @@ class CircuitCanvas(tk.Canvas):
                     outline=color,
                     tags=("port", port_tag, tag),
                 )
-
             else:
-                # Outputs retain their small circular indicators.
                 radius = self.OUTPUT_DOT_RADIUS
 
                 self.create_oval(
