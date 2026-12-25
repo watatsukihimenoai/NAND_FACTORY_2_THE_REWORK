@@ -8,8 +8,8 @@ from core.components import Component, ComponentType, PacketReference
 from core.component_registry import get_component_ports
 from core.ports import PortReference
 from core.validation import validate_circuit
+from core.simulation import SimulationEngine
 from library.packet_manager import PacketManager
-
 
 NOT_INPUT = "boundary:not_input"
 NOT_OUTPUT = "boundary:not_output"
@@ -337,6 +337,254 @@ class NestedPacketIntegrationTests(unittest.TestCase):
         self.assertEqual(old_ports[0].label, "A")
         self.assertEqual(new_ports[0].label, "Signal")
         self.assertEqual(old_ports[0].id, new_ports[0].id)
+
+
+class NestedPacketSimulationTests(unittest.TestCase):
+
+    def setUp(self):
+        self.manager = PacketManager()
+        self.engine = SimulationEngine()
+
+    def register_logic_packets(self):
+        self.manager.create_from_circuit(
+            make_not_circuit(),
+            definition_id="not",
+            name="NOT",
+        )
+
+        self.manager.create_from_circuit(
+            make_and_circuit(),
+            definition_id="and",
+            name="AND",
+        )
+
+        self.manager.create_from_circuit(
+            make_or_circuit(),
+            definition_id="or",
+            name="OR",
+        )
+
+        return self.manager.create_from_circuit(
+            make_combined_circuit(),
+            definition_id="combined",
+            name="AND and OR",
+        )
+
+    def test_not_packet_simulates_all_input_values(self):
+        self.manager.create_from_circuit(
+            make_not_circuit(),
+            definition_id="not",
+            name="NOT",
+        )
+
+        circuit = Circuit("not_test", "NOT test")
+
+        circuit.components = {
+            "input": Component("input", ComponentType.INPUT, 0, 0),
+            "not": Component(
+                "not",
+                ComponentType.PACKET,
+                100,
+                0,
+                packet_reference=PacketReference("not", 1),
+            ),
+            "output": Component("output", ComponentType.OUTPUT, 200, 0),
+        }
+
+        connect(circuit, "in_to_not", "input", "OUT",
+                "not", NOT_INPUT)
+        connect(circuit, "not_to_out", "not", NOT_OUTPUT,
+                "output", "IN")
+
+        for value, expected in ((0, 1), (1, 0)):
+            with self.subTest(value=value):
+                state = self.engine.evaluate(
+                    circuit,
+                    {"input": value},
+                    self.manager,
+                )
+
+                self.assertEqual(
+                    state.output_values["output"],
+                    expected,
+                )
+
+                self.assertEqual(
+                    state.get_signal("not", NOT_OUTPUT),
+                    expected,
+                )
+
+    def test_and_and_or_packets_simulate(self):
+        self.register_logic_packets()
+
+        circuit = make_combined_circuit()
+
+        expected = {
+            (0, 0): (0, 0),
+            (0, 1): (0, 1),
+            (1, 0): (0, 1),
+            (1, 1): (1, 1),
+        }
+
+        for (a, b), (expected_and, expected_or) in expected.items():
+            with self.subTest(a=a, b=b):
+                state = self.engine.evaluate(
+                    circuit,
+                    {"input_a": a, "input_b": b},
+                    self.manager,
+                )
+
+                self.assertEqual(
+                    state.output_values["and_output"],
+                    expected_and,
+                )
+
+                self.assertEqual(
+                    state.output_values["or_output"],
+                    expected_or,
+                )
+
+    def test_nested_packet_evaluation_is_retained(self):
+        self.register_logic_packets()
+
+        state = self.engine.evaluate(
+            make_combined_circuit(),
+            {"input_a": 1, "input_b": 0},
+            self.manager,
+        )
+
+        and_state = state.component_states["and_instance"]["nested_state"]
+        or_state = state.component_states["or_instance"]["nested_state"]
+
+        self.assertIsNotNone(and_state)
+        self.assertIsNotNone(or_state)
+
+        self.assertEqual(and_state.output_values["and_output"], 0)
+        self.assertEqual(or_state.output_values["or_output"], 1)
+
+    def test_packet_instance_uses_exact_version(self):
+        not_v1 = self.manager.create_from_circuit(
+            make_not_circuit(),
+            definition_id="not",
+            name="NOT",
+        )
+
+        # Version 2 deliberately changes the internal behavior:
+        # it passes the input directly to the output.
+        pass_circuit = Circuit("pass", "PASS")
+
+        pass_circuit.components = {
+            "not_input": Component(
+                "not_input",
+                ComponentType.INPUT,
+                0,
+                0,
+                parameters={"label": "A"},
+            ),
+            "not_output": Component(
+                "not_output",
+                ComponentType.OUTPUT,
+                100,
+                0,
+                parameters={"label": "NOT A"},
+            ),
+        }
+
+        connect(
+            pass_circuit,
+            "pass_connection",
+            "not_input",
+            "OUT",
+            "not_output",
+            "IN",
+        )
+
+        not_v2 = self.manager.create_from_circuit(
+            pass_circuit,
+            definition_id="not",
+            name="NOT",
+        )
+
+        self.assertEqual(not_v1.version, 1)
+        self.assertEqual(not_v2.version, 2)
+
+        circuit = Circuit("version_test", "Version test")
+
+        circuit.components = {
+            "input": Component("input", ComponentType.INPUT, 0, 0),
+            "old_instance": Component(
+                "old_instance",
+                ComponentType.PACKET,
+                100,
+                0,
+                packet_reference=PacketReference("not", 1),
+            ),
+            "new_instance": Component(
+                "new_instance",
+                ComponentType.PACKET,
+                100,
+                100,
+                packet_reference=PacketReference("not", 2),
+            ),
+            "old_output": Component(
+                "old_output", ComponentType.OUTPUT, 200, 0
+            ),
+            "new_output": Component(
+                "new_output", ComponentType.OUTPUT, 200, 100
+            ),
+        }
+
+        connect(circuit, "input_old", "input", "OUT",
+                "old_instance", NOT_INPUT)
+        connect(circuit, "input_new", "input", "OUT",
+                "new_instance", NOT_INPUT)
+        connect(circuit, "old_out", "old_instance", NOT_OUTPUT,
+                "old_output", "IN")
+        connect(circuit, "new_out", "new_instance", NOT_OUTPUT,
+                "new_output", "IN")
+
+        state = self.engine.evaluate(
+            circuit,
+            {"input": 1},
+            self.manager,
+        )
+
+        # NOT v1 inverts; v2 passes through.
+        self.assertEqual(state.output_values["old_output"], 0)
+        self.assertEqual(state.output_values["new_output"], 1)
+
+    def test_unconnected_packet_input_propagates_unknown(self):
+        self.manager.create_from_circuit(
+            make_not_circuit(),
+            definition_id="not",
+            name="NOT",
+        )
+
+        circuit = Circuit("unknown_test", "Unknown test")
+
+        circuit.components = {
+            "not": Component(
+                "not",
+                ComponentType.PACKET,
+                100,
+                0,
+                packet_reference=PacketReference("not", 1),
+            ),
+            "output": Component("output", ComponentType.OUTPUT, 200, 0),
+        }
+
+        connect(circuit, "not_to_out", "not", NOT_OUTPUT,
+                "output", "IN")
+
+        state = self.engine.evaluate(
+            circuit,
+            packet_library=self.manager,
+        )
+
+        self.assertIsNone(state.get_signal("not", NOT_OUTPUT))
+        self.assertIsNone(state.output_values["output"])
+
+
 
 
 if __name__ == "__main__":

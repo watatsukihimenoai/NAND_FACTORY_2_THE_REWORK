@@ -1,5 +1,5 @@
 
-"""Combinational circuit simulation."""
+"""Hierarchical combinational circuit simulation."""
 
 from __future__ import annotations
 
@@ -22,15 +22,15 @@ class SimulationError(Exception):
 
 
 class InvalidCircuitError(SimulationError):
-    """Raised when the circuit has structural errors."""
+    """Raised when a circuit has structural errors."""
 
 
 class CombinationalLoopError(SimulationError):
     """Raised when a combinational feedback loop is detected."""
 
 
-class UnsupportedComponentError(SimulationError):
-    """Raised when a component type is not yet supported."""
+class PacketEvaluationError(SimulationError):
+    """Raised when a packet cannot be evaluated."""
 
 
 @dataclass
@@ -42,12 +42,11 @@ class SimulationState:
     output_values: dict[str, Signal] = field(default_factory=dict)
 
     def get_signal(self, component_id: str, port_id: str) -> Signal:
-        """Get the current signal on a component port."""
         return self.signals.get(PortReference(component_id, port_id))
 
 
 class SimulationEngine:
-    """Evaluate combinational circuits using dependency ordering."""
+    """Evaluate primitive and hierarchical circuits combinationally."""
 
     def evaluate(
         self,
@@ -55,33 +54,24 @@ class SimulationEngine:
         input_values: Mapping[str, int | bool] | None = None,
         packet_library=None,
     ) -> SimulationState:
-        """Evaluate a circuit and return its current signals.
-
-        Unspecified INPUT components default to 0.
-
-        A NAND input that is not connected, or receives an unknown signal,
-        is represented by None. NAND output follows three-valued logic:
-        - If either input is 0, output is 1.
-        - If both inputs are 1, output is 0.
-        - Otherwise, output is unknown (None).
-
-        PACKET evaluation is intentionally deferred to the hierarchical
-        simulation milestone.
-        """
+        """Evaluate a circuit using its exact packet dependency versions."""
         input_values = input_values or {}
 
-        packet_components = [
-            component.id
-            for component in circuit.components.values()
-            if component.type is ComponentType.PACKET
-        ]
-        if packet_components:
-            raise UnsupportedComponentError(
-                "PACKET simulation is not implemented yet. "
-                f"Unsupported components: {', '.join(packet_components)}."
-            )
-
         self._validate_input_values(circuit, input_values)
+
+        return self._evaluate_circuit(
+            circuit,
+            input_values,
+            packet_library,
+        )
+
+    def _evaluate_circuit(
+        self,
+        circuit: Circuit,
+        input_values: Mapping[str, int | bool],
+        packet_library,
+    ) -> SimulationState:
+        """Evaluate one circuit level, recursively evaluating packet instances."""
 
         errors = validate_circuit(circuit, packet_library)
         if errors:
@@ -91,29 +81,27 @@ class SimulationEngine:
             )
 
         evaluation_order = self._get_evaluation_order(circuit)
-
         state = SimulationState()
 
-        # Initialize every known port as unknown.
+        # Initialize every port as unknown.
         for component in circuit.components.values():
             for port in get_component_ports(component, packet_library):
-                state.signals[PortReference(component.id, port.id)] = None
+                state.signals[
+                    PortReference(component.id, port.id)
+                ] = None
 
-        # Evaluate components only after all their source components.
         for component_id in evaluation_order:
             component = circuit.components[component_id]
 
             ports = get_component_ports(component, packet_library)
+
             input_ports = [
                 port for port in ports
                 if port.direction is PortDirection.INPUT
             ]
-            output_ports = [
-                port for port in ports
-                if port.direction is PortDirection.OUTPUT
-            ]
 
             component_inputs = {}
+
             for port in input_ports:
                 value = self._read_input_signal(
                     circuit,
@@ -121,14 +109,21 @@ class SimulationEngine:
                     component.id,
                     port.id,
                 )
+
                 component_inputs[port.id] = value
-                # Record the received value on the destination port too.
-                state.signals[PortReference(component.id, port.id)] = value
+
+                state.signals[
+                    PortReference(component.id, port.id)
+                ] = value
+
             component_outputs: dict[str, Signal] = {}
+            nested_state = None
 
             if component.type is ComponentType.INPUT:
-                value = int(input_values.get(component.id, 0))
-                component_outputs["OUT"] = value
+                value = input_values.get(component.id, 0)
+                component_outputs["OUT"] = (
+                    None if value is None else int(value)
+                )
 
             elif component.type is ComponentType.NAND:
                 a = component_inputs["A"]
@@ -146,20 +141,91 @@ class SimulationEngine:
             elif component.type is ComponentType.OUTPUT:
                 state.output_values[component.id] = component_inputs["IN"]
 
+            elif component.type is ComponentType.PACKET:
+                component_outputs, nested_state = self._evaluate_packet(
+                    component,
+                    component_inputs,
+                    packet_library,
+                )
+
             else:
-                raise UnsupportedComponentError(
+                raise SimulationError(
                     f"Unsupported component type: {component.type!r}."
                 )
 
             for port_id, value in component_outputs.items():
-                state.signals[PortReference(component.id, port_id)] = value
+                state.signals[
+                    PortReference(component.id, port_id)
+                ] = value
 
             state.component_states[component.id] = {
                 "inputs": component_inputs,
                 "outputs": component_outputs,
+                "nested_state": nested_state,
             }
 
         return state
+
+    def _evaluate_packet(
+        self,
+        component,
+        component_inputs: Mapping[str, Signal],
+        packet_library,
+    ) -> tuple[dict[str, Signal], SimulationState]:
+        """Evaluate one packet instance using its exact referenced version."""
+
+        if packet_library is None:
+            raise PacketEvaluationError(
+                f"Packet {component.id!r} requires a packet library."
+            )
+
+        reference = component.packet_reference
+
+        if reference is None:
+            raise PacketEvaluationError(
+                f"Packet component {component.id!r} has no packet reference."
+            )
+
+        try:
+            definition = packet_library.get_definition(reference)
+        except LookupError as exc:
+            raise PacketEvaluationError(
+                f"Cannot resolve packet {reference.definition_id!r} "
+                f"version {reference.version}."
+            ) from exc
+
+        # Map public packet inputs to internal INPUT boundary components.
+        internal_inputs: dict[str, Signal] = {}
+
+        for entry in definition.interface:
+            if entry.direction is not PortDirection.INPUT:
+                continue
+
+            internal_inputs[entry.boundary.component_id] = (
+                component_inputs.get(entry.id)
+            )
+
+        # Recursively evaluate the stored circuit snapshot.
+        nested_state = self._evaluate_circuit(
+            definition.circuit,
+            internal_inputs,
+            packet_library,
+        )
+
+        # Map internal OUTPUT boundary values to public packet outputs.
+        component_outputs: dict[str, Signal] = {}
+
+        for entry in definition.interface:
+            if entry.direction is not PortDirection.OUTPUT:
+                continue
+
+            value = nested_state.output_values.get(
+                entry.boundary.component_id
+            )
+
+            component_outputs[entry.id] = value
+
+        return component_outputs, nested_state
 
     @staticmethod
     def _validate_input_values(
@@ -167,12 +233,14 @@ class SimulationEngine:
         input_values: Mapping[str, int | bool],
     ) -> None:
         """Ensure supplied values belong to INPUT components and are binary."""
+
         for component_id, value in input_values.items():
             component = circuit.components.get(component_id)
 
             if component is None:
                 raise ValueError(
-                    f"Input value supplied for unknown component {component_id!r}."
+                    f"Input value supplied for unknown component "
+                    f"{component_id!r}."
                 )
 
             if component.type is not ComponentType.INPUT:
@@ -193,6 +261,7 @@ class SimulationEngine:
         port_id: str,
     ) -> Signal:
         """Read the signal connected to an input port, or None if unconnected."""
+
         for connection in circuit.connections.values():
             if (
                 connection.target.component_id == component_id
@@ -205,7 +274,9 @@ class SimulationEngine:
     @staticmethod
     def _get_evaluation_order(circuit: Circuit) -> list[str]:
         """Return a stable topological order or reject combinational feedback."""
+
         component_ids = list(circuit.components)
+
         insertion_order = {
             component_id: index
             for index, component_id in enumerate(component_ids)
@@ -215,13 +286,12 @@ class SimulationEngine:
             component_id: set()
             for component_id in component_ids
         }
+
         indegree = {
             component_id: 0
             for component_id in component_ids
         }
 
-        # Multiple wires between the same pair of components still represent
-        # only one dependency for evaluation ordering.
         for connection in circuit.connections.values():
             source_id = connection.source.component_id
             target_id = connection.target.component_id
@@ -260,6 +330,7 @@ class SimulationEngine:
                 for component_id in component_ids
                 if indegree[component_id] > 0
             ]
+
             raise CombinationalLoopError(
                 "Combinational feedback detected involving: "
                 + ", ".join(blocked)

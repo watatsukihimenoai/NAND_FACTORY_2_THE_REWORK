@@ -226,6 +226,7 @@ class NandFactoryApp(tk.Tk):
             self._create_connection,
             self._disconnect_connection,
             lambda message: self.status_label.configure(text=message),
+            self._delete_component,
         )
 
     def _on_tool_selected(self, tool: str | None) -> None:
@@ -557,6 +558,43 @@ class NandFactoryApp(tk.Tk):
                     f"to {target.component_id}.{target.port_id}"
                 )
             )
+    def _delete_component(self, component_id: str) -> None:
+        """Delete a component and all connections attached to it."""
+
+        component = self.circuit.components.get(component_id)
+
+        if component is None:
+            return
+
+        # Remove every connection that references this component.
+        connections_to_remove = [
+            connection_id
+            for connection_id, connection in self.circuit.connections.items()
+            if (
+                connection.source.component_id == component_id
+                or connection.target.component_id == component_id
+            )
+        ]
+
+        for connection_id in connections_to_remove:
+            del self.circuit.connections[connection_id]
+
+        # Remove the component and its stored input value.
+        del self.circuit.components[component_id]
+        self.input_values.pop(component_id, None)
+
+        # Clear selection and refresh the simulation.
+        self.canvas.set_selected_component(None)
+        self.canvas.set_input_values(self.input_values)
+
+        self._recalculate_simulation()
+
+        self.status_label.configure(
+            text=(
+                f"Deleted {component_id} "
+                f"and {len(connections_to_remove)} connected wire(s)"
+            )
+        )
 
     def _disconnect_connection(self, connection_id: str) -> None:
         """Remove a connection from the backend circuit."""

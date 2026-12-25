@@ -1,10 +1,11 @@
-"""Mouse interactions for the circuit editor."""
+
+"""Mouse and keyboard interactions for the circuit editor."""
 
 from core.ports import PortDirection, PortReference
 
 
 class EditorInteractions:
-    """Handle placement, selection, dragging, wiring and input toggling."""
+    """Handle placement, selection, dragging, wiring and deletion."""
 
     DRAG_THRESHOLD = 3
 
@@ -17,6 +18,7 @@ class EditorInteractions:
         on_connect,
         on_disconnect,
         on_status,
+        on_delete_component,
     ):
         self.canvas = canvas
         self.on_place_component = on_place_component
@@ -25,6 +27,7 @@ class EditorInteractions:
         self.on_connect = on_connect
         self.on_disconnect = on_disconnect
         self.on_status = on_status
+        self.on_delete_component = on_delete_component
 
         self.active_tool = None
 
@@ -40,10 +43,15 @@ class EditorInteractions:
         canvas.bind("<ButtonRelease-1>", self._on_release)
         canvas.bind("<Button-3>", self._on_right_click)
 
+        canvas.bind("<Delete>", self._on_delete_key)
+        canvas.bind("<BackSpace>", self._on_delete_key)
+
     def set_tool(self, tool: str | None) -> None:
         self.active_tool = tool
 
     def _on_press(self, event) -> None:
+        self.canvas.focus_set()
+
         hit_port = self.canvas.port_at(event.x, event.y)
 
         if hit_port is not None:
@@ -54,13 +62,25 @@ class EditorInteractions:
                     component.id,
                     port.id,
                 )
+
                 self.canvas.set_selected_component(component.id)
 
-                start = self.canvas.port_position(self.drag_source_port)
-                self.canvas.set_temporary_wire(start, (event.x, event.y))
-                self.on_status("Drag to an input triangle to connect")
+                start = self.canvas.port_position(
+                    self.drag_source_port
+                )
+
+                self.canvas.set_temporary_wire(
+                    start,
+                    (event.x, event.y),
+                )
+
+                self.on_status(
+                    "Drag to an input triangle to connect"
+                )
             else:
-                self.on_status("Connections must start from an output dot")
+                self.on_status(
+                    "Connections must start from an output dot"
+                )
 
             return
 
@@ -89,7 +109,10 @@ class EditorInteractions:
 
     def _on_drag(self, event) -> None:
         if self.drag_source_port is not None:
-            start = self.canvas.port_position(self.drag_source_port)
+            start = self.canvas.port_position(
+                self.drag_source_port
+            )
+
             self.canvas.set_temporary_wire(
                 start,
                 (event.x, event.y),
@@ -134,7 +157,9 @@ class EditorInteractions:
             target_component, target_port = hit_port
 
             if target_port.direction is not PortDirection.INPUT:
-                self.on_status("A connection must end at an input triangle")
+                self.on_status(
+                    "A connection must end at an input triangle"
+                )
                 return
 
             target = PortReference(
@@ -163,6 +188,7 @@ class EditorInteractions:
 
         if component is not None:
             self.canvas.set_selected_component(component.id)
+
             self.on_show_properties(
                 component,
                 event.x_root,
@@ -170,10 +196,21 @@ class EditorInteractions:
             )
             return
 
-        connection_id = self.canvas.connection_at(event.x, event.y)
+        connection_id = self.canvas.connection_at(
+            event.x,
+            event.y,
+        )
 
         if connection_id is not None:
             self.on_disconnect(connection_id)
             return
 
         self.canvas.set_selected_component(None)
+
+    def _on_delete_key(self, _event=None) -> None:
+        component_id = self.canvas.selected_component_id
+
+        if component_id is None:
+            return
+
+        self.on_delete_component(component_id)
