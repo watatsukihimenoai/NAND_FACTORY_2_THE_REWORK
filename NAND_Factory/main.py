@@ -1,8 +1,12 @@
+
 """Application entry point for NAND Factory."""
+
+from interface.app import NandFactoryApp
 
 
 def main() -> None:
-    print("NAND Factory: project scaffold created.")
+    app = NandFactoryApp()
+    app.run()
 
 
 if __name__ == "__main__":
