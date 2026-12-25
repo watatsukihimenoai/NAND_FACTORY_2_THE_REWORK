@@ -233,3 +233,14 @@ The first packet-definition implementation snapshots a workspace circuit, derive
 The in-memory `PacketManager` owns packet definitions indexed by stable definition ID and version. It registers sequential versions, resolves exact references, exposes latest-version lookup, verifies that dependencies already exist, rejects circular packet-definition dependencies, and calculates dependency height. Definitions are deep-copied at manager boundaries.
 
 Persistent storage is a separate responsibility and is intentionally deferred until nested packet composition has been tested. The planned library layout should support one JSON file per packet definition/version rather than a single monolithic definitions file.
+
+## Nested packet composition verification
+
+The integration test suite constructs NAND-based NOT, AND, and OR packets
+and combines them in a higher-level packet. This verifies that packet
+definitions can reference other exact packet versions, that packet instances
+resolve their public ports from those definitions, and that dependency
+height increases correctly through nested composition.
+
+This is structural verification only; it does not imply that hierarchical
+simulation or signal propagation through nested packet instances exists.

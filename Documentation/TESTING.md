@@ -70,7 +70,10 @@ tests/
 ├── test_simulation.py
 ├── test_project_storage.py
 ├── test_packet_definitions.py
-└── test_dependencies.py
+├── test_dependencies.py
+├── test_packet_definitions.py
+├── test_packet_manager.py
+└── test_nested_packet_integration.py
 ```
 
 The exact test framework and naming conventions can be selected when the Python project is initialized.
@@ -90,3 +93,17 @@ Current automated suite: **31 tests passing**.
 Run the full suite with `python -m unittest discover -s tests -v` from the project directory.
 
 Still to add: NAND-based nested packet integration, hierarchical simulation behavior, and persistent JSON storage round-trip/error handling.
+
+### Nested packet integration coverage
+
+The nested packet integration tests build actual connected circuits:
+
+- NOT is implemented with one NAND whose two inputs share the same INPUT signal.
+- AND is implemented using a NAND followed by a NOT packet instance.
+- OR is implemented using two NOT packet instances followed by a NAND.
+- A combined packet contains both AND and OR packet instances.
+- Packet interfaces are resolved through exact definition versions.
+- Creating a new NOT version preserves the older version and does not retarget existing dependencies.
+- Dependency heights are checked across three levels of packet composition.
+
+These tests verify circuit structure, packet references, interfaces, and dependency metadata. They do not test hierarchical signal simulation, which remains a separate milestone.

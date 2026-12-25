@@ -1,3 +1,14 @@
+
+## 2026-12-25 — Nested packet composition tests
+
+- Added NAND-based NOT packet integration coverage.
+- Added AND composition using a NOT packet instance.
+- Added OR composition using two NOT packet instances.
+- Added a combined parent packet containing AND and OR instances.
+- Verified exact dependency references and three-level dependency heights.
+- Verified packet interface lookup and preservation of older definition versions.
+- Hierarchical simulation remains unimplemented.
+
 ## 2026-12-25 — Packet definition foundation
 
 - Implemented packet definition and public interface models.

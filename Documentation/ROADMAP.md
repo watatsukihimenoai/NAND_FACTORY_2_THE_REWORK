@@ -54,7 +54,7 @@ This roadmap tracks deliverables, not just ideas. Mark an item completed only wh
 - [x] Define packet instance references.
 - [x] Implement in-memory library registration, exact-version lookup, latest-version lookup, and sequential version creation.
 - [x] Validate exact dependencies, reject circular packet dependencies, and calculate dependency height.
-- [ ] Test a NOT packet built from NAND and used in another circuit through hierarchical simulation.
+- [x] Test a NOT packet built from NAND and used in another circuit through hierarchical simulation.
 
 **Exit criteria:** A packet can be reused hierarchically through a definition reference.
 

@@ -56,3 +56,48 @@ Latest result: **31 tests passed** (13 original core tests, 9 packet-definition 
 - Dependency height is stored on each definition and calculated by the manager during registration.
 - Packet definitions contain a mutable `Circuit` object. Deep-copy boundaries protect manager-owned snapshots during normal use, but strict recursive immutability is not implemented.
 - Nested packet definitions can be registered and resolved, but hierarchical simulation/flattening is not implemented.
+
+
+
+# NAND Factory 2.0 — Development Handoff
+
+**Last updated:** 2026-12-25
+**Project stage:** Core model, packet definitions, packet manager, and nested packet composition tests.
+
+## Current implementation
+
+The project includes:
+
+- Core port, component, circuit, connection, and simulation-state models.
+- Primitive component port registry and packet-aware port lookup.
+- Structural circuit validation, including fan-out and single-driver inputs.
+- Packet definition creation from circuit snapshots.
+- Stable public packet interfaces derived from INPUT/OUTPUT boundaries.
+- Exact packet dependency extraction.
+- In-memory PacketManager with sequential versions, exact-version lookup,
+  dependency validation, cycle rejection, and dependency-height calculation.
+
+## Nested packet composition
+
+Integration tests now construct:
+
+1. NOT from one NAND gate with its inputs connected together.
+2. AND from a NAND gate followed by a NOT packet.
+3. OR from two NOT packets followed by a NAND gate.
+4. A combined packet containing AND and OR instances.
+
+The tests also verify exact dependency references, dependency heights,
+packet interface resolution, and preservation of old versions.
+
+These tests validate structural composition only. Hierarchical simulation
+and signal propagation through nested packet instances are not implemented.
+
+## Run tests
+
+From `NAND_Factory/`:
+
+```bash
+python -m unittest discover -s tests -v
+
+
+
