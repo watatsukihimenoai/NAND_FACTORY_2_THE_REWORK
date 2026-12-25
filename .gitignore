@@ -1,0 +1,15 @@
+
+# Ignore the SC folder
+SC/
+
+# Python cache directories
+__pycache__/
+**/__pycache__/
+
+# Python compiled files
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
