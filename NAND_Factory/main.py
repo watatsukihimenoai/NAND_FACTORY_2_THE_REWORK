@@ -1,4 +1,3 @@
-
 """Application entry point for NAND Factory."""
 
 from interface.app import NandFactoryApp

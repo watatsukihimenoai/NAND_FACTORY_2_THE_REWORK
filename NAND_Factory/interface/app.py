@@ -1,34 +1,38 @@
+"""Main NAND Factory editor window."""
 
-"""Main application window and initial editor workspace."""
+from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
 
 from core.circuit import Circuit, Connection
-from core.components import Component, ComponentType
+from core.components import Component, ComponentType, PacketReference
 from core.ports import PortReference
+
 from interface.canvas import CircuitCanvas
+from interface.interactions import EditorInteractions
+from interface.toolbar import ComponentToolbar
+
 from library.packet_manager import PacketManager
 
 
 class NandFactoryApp(tk.Tk):
-    """Initial NAND Factory desktop application."""
+    """Compact editor shell around the backend circuit model."""
 
     COLORS = {
-        "window": "#E7EEF0",
-        "panel": "#D4E1E5",
-        "panel_border": "#B7C9CF",
-        "text": "#263D46",
-        "muted": "#607780",
-        "accent": "#4E91A5",
+        "window": "#E8E8E5",
+        "toolbar": "#DCDCD8",
+        "status": "#DCDCD8",
+        "text": "#242421",
+        "muted": "#5C5C57",
     }
 
     def __init__(self):
         super().__init__()
 
         self.title("NAND Factory")
-        self.geometry("1200x760")
-        self.minsize(900, 600)
+        self.geometry("1100x720")
+        self.minsize(760, 480)
         self.configure(background=self.COLORS["window"])
 
         self.packet_manager = PacketManager()
@@ -39,175 +43,323 @@ class NandFactoryApp(tk.Tk):
 
     def _configure_styles(self) -> None:
         style = ttk.Style(self)
+
         style.configure(
-            "Nand.TFrame",
+            "App.TFrame",
             background=self.COLORS["window"],
         )
+
         style.configure(
-            "Panel.TFrame",
-            background=self.COLORS["panel"],
+            "Toolbar.TFrame",
+            background=self.COLORS["toolbar"],
         )
+
         style.configure(
-            "Nand.TLabel",
-            background=self.COLORS["panel"],
-            foreground=self.COLORS["text"],
-            font=("Segoe UI", 10),
+            "Status.TFrame",
+            background=self.COLORS["status"],
         )
+
         style.configure(
-            "Heading.TLabel",
-            background=self.COLORS["panel"],
+            "ToolbarBrand.TLabel",
+            background=self.COLORS["toolbar"],
             foreground=self.COLORS["text"],
             font=("Segoe UI", 10, "bold"),
         )
 
+        style.configure(
+            "Status.TLabel",
+            background=self.COLORS["status"],
+            foreground=self.COLORS["muted"],
+            font=("Segoe UI", 9),
+        )
+
+        style.configure(
+            "TButton",
+            padding=(10, 5),
+            font=("Segoe UI", 9),
+        )
+
     def _build_layout(self) -> None:
-        root = ttk.Frame(self, style="Nand.TFrame", padding=10)
+        root = ttk.Frame(
+            self,
+            style="App.TFrame",
+            padding=8,
+        )
+
         root.pack(fill=tk.BOTH, expand=True)
 
-        # Header / toolbar
-        header = ttk.Frame(root, style="Panel.TFrame", padding=(14, 10))
-        header.pack(fill=tk.X, pady=(0, 10))
+        root.rowconfigure(1, weight=1)
+        root.columnconfigure(0, weight=1)
 
-        ttk.Label(
-            header,
-            text="NAND FACTORY",
-            style="Heading.TLabel",
-            font=("Segoe UI", 13, "bold"),
-        ).pack(side=tk.LEFT)
+        self.toolbar = ComponentToolbar(
+            root,
+            self._on_tool_selected,
+            style="Toolbar.TFrame",
+            padding=(8, 5),
+        )
 
-        ttk.Label(
-            header,
-            text="  Circuit workspace",
-            style="Nand.TLabel",
-        ).pack(side=tk.LEFT, padx=(12, 0))
-
-        # Main three-column workspace
-        workspace = ttk.Frame(root, style="Nand.TFrame")
-        workspace.pack(fill=tk.BOTH, expand=True)
-
-        workspace.columnconfigure(1, weight=1)
-        workspace.rowconfigure(0, weight=1)
-
-        self._build_palette(workspace)
+        self.toolbar.grid(
+            row=0,
+            column=0,
+            sticky="ew",
+            pady=(0, 7),
+        )
 
         self.canvas = CircuitCanvas(
-            workspace,
+            root,
             self.circuit,
             packet_library=self.packet_manager,
         )
+
         self.canvas.grid(
-            row=0,
-            column=1,
+            row=1,
+            column=0,
             sticky="nsew",
-            padx=10,
         )
 
-        self._build_properties(workspace)
+        status = ttk.Frame(
+            root,
+            style="Status.TFrame",
+            padding=(8, 5),
+        )
 
-        # Status bar
-        status = ttk.Frame(root, style="Panel.TFrame", padding=(10, 6))
-        status.pack(fill=tk.X, pady=(10, 0))
+        status.grid(
+            row=2,
+            column=0,
+            sticky="ew",
+            pady=(7, 0),
+        )
 
         self.status_label = ttk.Label(
             status,
-            text="Ready  |  Demo circuit loaded",
-            style="Nand.TLabel",
+            text="Ready  |  Right-click a component for properties",
+            style="Status.TLabel",
         )
+
         self.status_label.pack(side=tk.LEFT)
 
-        ttk.Label(
-            status,
-            text="NAND Factory 2.0",
-            style="Nand.TLabel",
-        ).pack(side=tk.RIGHT)
-
-    def _build_palette(self, parent) -> None:
-        panel = ttk.Frame(
-            parent,
-            style="Panel.TFrame",
-            padding=12,
-            width=170,
+        self.interactions = EditorInteractions(
+            self.canvas,
+            self._place_component,
+            self._show_properties,
         )
-        panel.grid(row=0, column=0, sticky="ns")
-        panel.grid_propagate(False)
 
-        ttk.Label(
-            panel,
-            text="COMPONENTS",
-            style="Heading.TLabel",
-        ).pack(anchor="w", pady=(0, 14))
+    def _on_tool_selected(self, tool: str | None) -> None:
+        if hasattr(self, "interactions"):
+            self.interactions.set_tool(tool)
 
-        for title, description in (
-            ("INPUT", "Signal source"),
-            ("OUTPUT", "Signal destination"),
-            ("NAND", "Logic gate"),
-            ("PACKET", "Reusable circuit"),
-        ):
-            item = ttk.Frame(panel, style="Panel.TFrame", padding=(4, 7))
-            item.pack(fill=tk.X, pady=3)
+        if not hasattr(self, "status_label"):
+            return
 
-            ttk.Label(
-                item,
-                text=title,
-                style="Heading.TLabel",
-            ).pack(anchor="w")
+        if tool is None:
+            message = "Select tool"
+        elif tool == "packet":
+            message = "Choose a packet component to place"
+        else:
+            message = f"Click the workspace to place {tool.upper()}"
 
-            ttk.Label(
-                item,
-                text=description,
-                style="Nand.TLabel",
-            ).pack(anchor="w")
+        self.status_label.configure(text=message)
 
-        ttk.Label(
-            panel,
-            text="",
-            style="Nand.TLabel",
-        ).pack(expand=True)
+    def _next_component_id(self, prefix: str) -> str:
+        index = 1
 
-        ttk.Label(
-            panel,
-            text="Editing tools\ncoming next",
-            style="Nand.TLabel",
-            justify=tk.LEFT,
-        ).pack(anchor="w", pady=(10, 0))
+        while f"{prefix}_{index}" in self.circuit.components:
+            index += 1
 
-    def _build_properties(self, parent) -> None:
-        panel = ttk.Frame(
-            parent,
-            style="Panel.TFrame",
-            padding=12,
-            width=190,
+        return f"{prefix}_{index}"
+
+    def _place_component(
+        self,
+        tool: str,
+        x: float,
+        y: float,
+    ) -> None:
+        type_by_tool = {
+            "input": ComponentType.INPUT,
+            "output": ComponentType.OUTPUT,
+            "nand": ComponentType.NAND,
+        }
+
+        if tool == "packet":
+            self._place_latest_packet(x, y)
+            return
+
+        component_type = type_by_tool.get(tool)
+
+        if component_type is None:
+            return
+
+        component_id = self._next_component_id(tool)
+
+        self.circuit.components[component_id] = Component(
+            id=component_id,
+            type=component_type,
+            x=x,
+            y=y,
         )
-        panel.grid(row=0, column=2, sticky="ns")
-        panel.grid_propagate(False)
 
-        ttk.Label(
-            panel,
-            text="PROPERTIES",
-            style="Heading.TLabel",
-        ).pack(anchor="w", pady=(0, 14))
+        self.canvas.set_selected_component(component_id)
 
-        ttk.Label(
-            panel,
-            text="No component selected",
-            style="Nand.TLabel",
-        ).pack(anchor="w")
+        self.status_label.configure(
+            text=f"Placed {component_type.value.upper()}"
+        )
 
-        ttk.Label(
-            panel,
-            text=(
-                "\nSelect a component to inspect\n"
-                "its properties here.\n\n"
-                "Selection and editing will be\n"
-                "added in the next milestone."
+    def _place_latest_packet(self, x: float, y: float) -> None:
+        definitions = self.packet_manager.all_latest()
+
+        if not definitions:
+            self.status_label.configure(
+                text="No packets are loaded in the packet library yet"
+            )
+            return
+
+        menu = tk.Menu(self, tearoff=False)
+
+        for definition in definitions:
+            menu.add_command(
+                label=f"{definition.name} (v{definition.version})",
+                command=lambda selected=definition: self._add_packet(
+                    selected,
+                    x,
+                    y,
+                ),
+            )
+
+        menu.tk_popup(
+            self.winfo_pointerx(),
+            self.winfo_pointery(),
+        )
+
+    def _add_packet(self, definition, x: float, y: float) -> None:
+        component_id = self._next_component_id("packet")
+
+        self.circuit.components[component_id] = Component(
+            id=component_id,
+            type=ComponentType.PACKET,
+            x=x,
+            y=y,
+            packet_reference=PacketReference(
+                definition.id,
+                definition.version,
             ),
-            style="Nand.TLabel",
-            justify=tk.LEFT,
-        ).pack(anchor="w")
+            parameters={"label": definition.name},
+        )
+
+        self.canvas.set_selected_component(component_id)
+
+        self.status_label.configure(
+            text=f"Placed packet: {definition.name}"
+        )
+
+    def _show_properties(
+        self,
+        component: Component,
+        screen_x: int,
+        screen_y: int,
+    ) -> None:
+        """Open a small inspector only after a right-click."""
+
+        window = tk.Toplevel(self)
+        window.title("Component properties")
+        window.transient(self)
+        window.resizable(False, False)
+        window.configure(background="#EEEEEC")
+
+        body = ttk.Frame(window, padding=12)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(
+            body,
+            text="COMPONENT",
+            font=("Segoe UI", 9, "bold"),
+        ).grid(
+            row=0,
+            column=0,
+            columnspan=2,
+            sticky="w",
+            pady=(0, 9),
+        )
+
+        rows = [
+            ("ID", component.id),
+            ("Type", component.type.value.upper()),
+            ("Position", f"({component.x:g}, {component.y:g})"),
+        ]
+
+        if component.packet_reference:
+            rows.extend([
+                ("Packet ID", component.packet_reference.definition_id),
+                ("Version", str(component.packet_reference.version)),
+            ])
+
+        for row, (label, value) in enumerate(rows, start=1):
+            ttk.Label(
+                body,
+                text=label,
+            ).grid(
+                row=row,
+                column=0,
+                sticky="w",
+                padx=(0, 14),
+                pady=2,
+            )
+
+            ttk.Label(
+                body,
+                text=value,
+            ).grid(
+                row=row,
+                column=1,
+                sticky="w",
+                pady=2,
+            )
+
+        if component.parameters:
+            row = len(rows) + 1
+
+            ttk.Label(
+                body,
+                text="Parameters",
+            ).grid(
+                row=row,
+                column=0,
+                sticky="nw",
+                padx=(0, 14),
+                pady=(8, 2),
+            )
+
+            ttk.Label(
+                body,
+                text=", ".join(
+                    f"{key}={value}"
+                    for key, value in component.parameters.items()
+                ),
+                wraplength=260,
+            ).grid(
+                row=row,
+                column=1,
+                sticky="w",
+                pady=(8, 2),
+            )
+
+        ttk.Button(
+            body,
+            text="Close",
+            command=window.destroy,
+        ).grid(
+            row=len(rows) + 2,
+            column=0,
+            columnspan=2,
+            sticky="e",
+            pady=(12, 0),
+        )
+
+        window.geometry(f"+{screen_x}+{screen_y}")
 
     @staticmethod
     def _build_demo_circuit() -> Circuit:
-        """Create a small example using the real backend data structures."""
+        """Create a small example using the real backend structures."""
+
         circuit = Circuit(
             id="demo_circuit",
             name="NAND Demo",
@@ -215,46 +367,46 @@ class NandFactoryApp(tk.Tk):
 
         circuit.components = {
             "input_a": Component(
-                id="input_a",
-                type=ComponentType.INPUT,
-                x=120,
-                y=190,
+                "input_a",
+                ComponentType.INPUT,
+                150,
+                205,
             ),
             "input_b": Component(
-                id="input_b",
-                type=ComponentType.INPUT,
-                x=120,
-                y=370,
+                "input_b",
+                ComponentType.INPUT,
+                150,
+                365,
             ),
             "nand_1": Component(
-                id="nand_1",
-                type=ComponentType.NAND,
-                x=430,
-                y=280,
+                "nand_1",
+                ComponentType.NAND,
+                470,
+                285,
             ),
             "output_result": Component(
-                id="output_result",
-                type=ComponentType.OUTPUT,
-                x=660,
-                y=280,
+                "output_result",
+                ComponentType.OUTPUT,
+                790,
+                285,
             ),
         }
 
         circuit.connections = {
             "connection_1": Connection(
-                id="connection_1",
-                source=PortReference("input_a", "OUT"),
-                target=PortReference("nand_1", "A"),
+                "connection_1",
+                PortReference("input_a", "OUT"),
+                PortReference("nand_1", "A"),
             ),
             "connection_2": Connection(
-                id="connection_2",
-                source=PortReference("input_b", "OUT"),
-                target=PortReference("nand_1", "B"),
+                "connection_2",
+                PortReference("input_b", "OUT"),
+                PortReference("nand_1", "B"),
             ),
             "connection_3": Connection(
-                id="connection_3",
-                source=PortReference("nand_1", "OUT"),
-                target=PortReference("output_result", "IN"),
+                "connection_3",
+                PortReference("nand_1", "OUT"),
+                PortReference("output_result", "IN"),
             ),
         }
 
