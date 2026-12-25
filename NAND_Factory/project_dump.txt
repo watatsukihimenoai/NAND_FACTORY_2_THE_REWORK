@@ -1,0 +1,1126 @@
+# Start of file: core/circuit.py
+
+"""Circuit structure and point-to-point connections."""
+
+from dataclasses import dataclass, field
+
+from .components import Component
+from .ports import PortReference
+
+
+@dataclass
+class Connection:
+    """One output-to-input connection. Fan-out uses multiple connections."""
+
+    id: str
+    source: PortReference
+    target: PortReference
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            raise ValueError("Connection ID cannot be empty.")
+
+
+@dataclass
+class Circuit:
+    """A circuit containing component instances and their connections."""
+
+    id: str
+    name: str
+    components: dict[str, Component] = field(default_factory=dict)
+    connections: dict[str, Connection] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            raise ValueError("Circuit ID cannot be empty.")
+        if not self.name:
+            raise ValueError("Circuit name cannot be empty.")
+
+
+# End of file: core/circuit.py
+
+# Start of file: core/components.py
+
+"""Circuit component data structures."""
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+class ComponentType(Enum):
+    INPUT = "input"
+    OUTPUT = "output"
+    NAND = "nand"
+    PACKET = "packet"
+
+
+@dataclass(frozen=True)
+class PacketReference:
+    """Pins a packet instance to one exact definition version."""
+
+    definition_id: str
+    version: int
+
+    def __post_init__(self) -> None:
+        if not self.definition_id:
+            raise ValueError("Packet definition ID cannot be empty.")
+        if self.version < 1:
+            raise ValueError("Packet version must be at least 1.")
+
+
+@dataclass
+class Component:
+    """A placed component; runtime simulation values live elsewhere."""
+
+    id: str
+    type: ComponentType
+    x: float
+    y: float
+    packet_reference: PacketReference | None = None
+    parameters: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            raise ValueError("Component ID cannot be empty.")
+        if self.type is ComponentType.PACKET and self.packet_reference is None:
+            raise ValueError("Packet components require a packet reference.")
+        if self.type is not ComponentType.PACKET and self.packet_reference is not None:
+            raise ValueError("Only packet components may have a packet reference.")
+
+
+# End of file: core/components.py
+
+# Start of file: core/ports.py
+
+"""Shared port types used by primitive components and packet interfaces."""
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class PortDirection(Enum):
+    INPUT = "input"
+    OUTPUT = "output"
+
+
+@dataclass(frozen=True)
+class PortDefinition:
+    """A port's stable ID, editable display label, and direction."""
+
+    id: str
+    label: str
+    direction: PortDirection
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            raise ValueError("Port ID cannot be empty.")
+        if not self.label:
+            raise ValueError("Port label cannot be empty.")
+
+
+@dataclass(frozen=True)
+class PortReference:
+    """Identifies a port on one particular component instance."""
+
+    component_id: str
+    port_id: str
+
+    def __post_init__(self) -> None:
+        if not self.component_id or not self.port_id:
+            raise ValueError("Port references require component and port IDs.")
+
+
+# End of file: core/ports.py
+
+# Start of file: core/simulation.py
+
+"""Runtime simulation state, kept separate from circuit structure."""
+
+from dataclasses import dataclass, field
+
+from .ports import PortReference
+
+
+@dataclass
+class SimulationState:
+    """Current signals and per-component state for one simulation run."""
+
+    signals: dict[PortReference, int] = field(default_factory=dict)
+    component_states: dict[str, dict] = field(default_factory=dict)
+
+
+# End of file: core/simulation.py
+
+# Start of file: library/__init__.py
+
+"""Packet definition and library management."""
+
+
+# End of file: library/__init__.py
+
+# Start of file: library/categories.py
+
+"""User-defined packet categories."""
+
+
+# End of file: library/categories.py
+
+# Start of file: library/definitions.py
+
+"""Packet definition models, interface generation, and validation."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from core.components import ComponentType, PacketReference
+from core.component_registry import PacketDefinitionResolver
+from core.ports import PortDefinition, PortDirection, PortReference
+from core.validation import validate_circuit
+
+if TYPE_CHECKING:
+    from core.circuit import Circuit
+
+
+@dataclass(frozen=True)
+class PacketInterfacePort:
+    """A public packet port mapped to an internal boundary component port."""
+
+    definition: PortDefinition
+    boundary: PortReference
+
+    @property
+    def id(self) -> str:
+        return self.definition.id
+
+    @property
+    def label(self) -> str:
+        return self.definition.label
+
+    @property
+    def direction(self) -> PortDirection:
+        return self.definition.direction
+
+
+@dataclass(frozen=True)
+class PacketDefinition:
+    """One version of a reusable circuit definition.
+
+    Published definitions should be treated as immutable. The factory below
+    takes a deep copy of the source circuit so later edits to the workspace
+    circuit do not alter the packet's stored implementation.
+    """
+
+    id: str
+    version: int
+    name: str
+    circuit: "Circuit"
+    interface: tuple[PacketInterfacePort, ...]
+    description: str = ""
+    dependencies: tuple[PacketReference, ...] = ()
+    dependency_height: int = 1
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            raise ValueError("Packet definition ID cannot be empty.")
+        if self.version < 1:
+            raise ValueError("Packet version must be at least 1.")
+        if self.dependency_height < 1:
+            raise ValueError("Packet dependency height must be at least 1.")
+        if not self.name:
+            raise ValueError("Packet name cannot be empty.")
+
+
+def _boundary_label(component, default: str) -> str:
+    """Read an editable boundary label, falling back to its component type."""
+    label = component.parameters.get("label", default)
+    if not isinstance(label, str) or not label:
+        raise ValueError(
+            f"Boundary component {component.id!r} must have a non-empty label."
+        )
+    return label
+
+
+def build_packet_interface(circuit: "Circuit") -> tuple[PacketInterfacePort, ...]:
+    """Expose every INPUT/OUTPUT boundary component as a public packet port.
+
+    Circuit component insertion order is preserved. Public IDs derive from
+    stable boundary component IDs, so changing a label does not change a port
+    identity. INPUT's internal OUT maps to a public INPUT; OUTPUT's internal
+    IN maps to a public OUTPUT.
+    """
+    interface: list[PacketInterfacePort] = []
+    for component in circuit.components.values():
+        if component.type is ComponentType.INPUT:
+            definition = PortDefinition(
+                id=f"boundary:{component.id}",
+                label=_boundary_label(component, "INPUT"),
+                direction=PortDirection.INPUT,
+            )
+            boundary = PortReference(component.id, "OUT")
+        elif component.type is ComponentType.OUTPUT:
+            definition = PortDefinition(
+                id=f"boundary:{component.id}",
+                label=_boundary_label(component, "OUTPUT"),
+                direction=PortDirection.OUTPUT,
+            )
+            boundary = PortReference(component.id, "IN")
+        else:
+            continue
+        interface.append(PacketInterfacePort(definition, boundary))
+    return tuple(interface)
+
+
+def extract_packet_dependencies(circuit: "Circuit") -> tuple[PacketReference, ...]:
+    """Return unique exact packet references used by a circuit, in encounter order."""
+    found: list[PacketReference] = []
+    seen: set[tuple[str, int]] = set()
+    for component in circuit.components.values():
+        reference = component.packet_reference
+        if reference is None:
+            continue
+        key = (reference.definition_id, reference.version)
+        if key not in seen:
+            seen.add(key)
+            found.append(reference)
+    return tuple(found)
+
+
+def validate_packet_definition(
+    definition: PacketDefinition,
+    packet_library: PacketDefinitionResolver | None = None,
+) -> list[str]:
+    """Return packet-specific and contained-circuit structural errors."""
+    errors = validate_circuit(definition.circuit, packet_library)
+    mapped_boundaries: set[str] = set()
+    seen_port_ids: set[str] = set()
+
+    for entry in definition.interface:
+        port = entry.definition
+        if port.id in seen_port_ids:
+            errors.append(f"Duplicate public port ID {port.id!r}.")
+        seen_port_ids.add(port.id)
+
+        component = definition.circuit.components.get(entry.boundary.component_id)
+        if component is None:
+            errors.append(
+                f"Interface port {port.id!r} references missing boundary component "
+                f"{entry.boundary.component_id!r}."
+            )
+            continue
+
+        if component.id in mapped_boundaries:
+            errors.append(
+                f"Boundary component {component.id!r} is mapped more than once."
+            )
+        mapped_boundaries.add(component.id)
+
+        if component.type is ComponentType.INPUT:
+            expected_port = "OUT"
+            expected_direction = PortDirection.INPUT
+        elif component.type is ComponentType.OUTPUT:
+            expected_port = "IN"
+            expected_direction = PortDirection.OUTPUT
+        else:
+            errors.append(
+                f"Interface port {port.id!r} must map to an INPUT or OUTPUT boundary."
+            )
+            continue
+
+        if entry.boundary.port_id != expected_port:
+            errors.append(
+                f"Interface port {port.id!r} maps to {component.type.value} port "
+                f"{entry.boundary.port_id!r}; expected {expected_port!r}."
+            )
+        if port.direction is not expected_direction:
+            errors.append(
+                f"Interface port {port.id!r} has the wrong direction for its "
+                f"{component.type.value} boundary."
+            )
+
+    for component in definition.circuit.components.values():
+        if component.type in (ComponentType.INPUT, ComponentType.OUTPUT):
+            if component.id not in mapped_boundaries:
+                errors.append(
+                    f"Boundary component {component.id!r} is missing from the "
+                    "packet interface."
+                )
+
+    expected_dependencies = extract_packet_dependencies(definition.circuit)
+    if definition.dependencies != expected_dependencies:
+        errors.append("Packet dependency metadata does not match circuit references.")
+
+    if packet_library is not None:
+        try:
+            expected_height = 1 + max(
+                (
+                    packet_library.get_definition(reference).dependency_height
+                    for reference in definition.dependencies
+                ),
+                default=0,
+            )
+            if definition.dependency_height != expected_height:
+                errors.append(
+                    f"Packet dependency height is {definition.dependency_height}; "
+                    f"expected {expected_height}."
+                )
+        except LookupError:
+            # Circuit validation already reports unavailable exact dependencies.
+            pass
+
+    return errors
+
+
+def create_packet_definition(
+    circuit: "Circuit",
+    *,
+    definition_id: str,
+    version: int,
+    name: str,
+    description: str = "",
+    packet_library: PacketDefinitionResolver | None = None,
+) -> PacketDefinition:
+    """Create a validated packet snapshot from a workspace circuit.
+
+    This does not persist or register the definition. Persistence and library
+    lifecycle are intentionally handled by the packet manager/storage layer.
+    """
+    if not definition_id:
+        raise ValueError("Packet definition ID cannot be empty.")
+    if version < 1:
+        raise ValueError("Packet version must be at least 1.")
+    if not name:
+        raise ValueError("Packet name cannot be empty.")
+
+    circuit_snapshot = deepcopy(circuit)
+    circuit_errors = validate_circuit(circuit_snapshot, packet_library)
+    if circuit_errors:
+        raise ValueError("Cannot create packet from invalid circuit: " + "; ".join(circuit_errors))
+
+    dependencies = extract_packet_dependencies(circuit_snapshot)
+    dependency_height = 1
+    if packet_library is not None and dependencies:
+        dependency_height = 1 + max(
+            packet_library.get_definition(reference).dependency_height
+            for reference in dependencies
+        )
+
+    definition = PacketDefinition(
+        id=definition_id,
+        version=version,
+        name=name,
+        description=description,
+        circuit=circuit_snapshot,
+        interface=build_packet_interface(circuit_snapshot),
+        dependencies=dependencies,
+        dependency_height=dependency_height,
+    )
+    errors = validate_packet_definition(definition, packet_library)
+    if errors:
+        raise ValueError("Invalid packet definition: " + "; ".join(errors))
+    return definition
+
+
+# End of file: library/definitions.py
+
+# Start of file: library/packet_manager.py
+
+"""In-memory packet library manager.
+
+Persistent JSON storage is intentionally kept out of this module. The manager
+owns packet identity/version rules and resolves exact immutable snapshots.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import replace
+from typing import Iterable
+
+from core.components import PacketReference
+from .definitions import (
+    PacketDefinition,
+    create_packet_definition,
+    validate_packet_definition,
+)
+
+
+class PacketManagerError(Exception):
+    """Base class for packet-library lifecycle errors."""
+
+
+class PacketNotFoundError(PacketManagerError, LookupError):
+    """The requested packet definition or version is not registered."""
+
+
+class PacketVersionError(PacketManagerError, ValueError):
+    """A packet version does not follow the library's version rules."""
+
+
+class PacketDependencyError(PacketManagerError, ValueError):
+    """A packet has a missing, invalid, or circular dependency."""
+
+
+class PacketManager:
+    """Manage packet definitions in memory, indexed by stable ID and version.
+
+    Definitions are copied on insertion and retrieval so callers cannot mutate
+    the manager's stored snapshots through ordinary object references.
+    """
+
+    def __init__(self) -> None:
+        self._definitions: dict[str, dict[int, PacketDefinition]] = {}
+
+    def get_definition(self, reference: PacketReference) -> PacketDefinition:
+        """Resolve one exact definition version."""
+        try:
+            definition = self._definitions[reference.definition_id][reference.version]
+        except KeyError as exc:
+            raise PacketNotFoundError(
+                f"Packet definition {reference.definition_id!r} "
+                f"version {reference.version} is unavailable."
+            ) from exc
+        return deepcopy(definition)
+
+    def get_latest(self, definition_id: str) -> PacketDefinition:
+        """Return the highest registered version for a packet ID."""
+        versions = self._definitions.get(definition_id)
+        if not versions:
+            raise PacketNotFoundError(
+                f"Packet definition {definition_id!r} is unavailable."
+            )
+        return deepcopy(versions[max(versions)])
+
+    def get_versions(self, definition_id: str) -> tuple[int, ...]:
+        """Return registered version numbers in ascending order."""
+        versions = self._definitions.get(definition_id)
+        if not versions:
+            raise PacketNotFoundError(
+                f"Packet definition {definition_id!r} is unavailable."
+            )
+        return tuple(sorted(versions))
+
+    def contains(self, reference: PacketReference) -> bool:
+        """Whether the exact packet version is registered."""
+        return (
+            reference.definition_id in self._definitions
+            and reference.version in self._definitions[reference.definition_id]
+        )
+
+    def register(self, definition: PacketDefinition) -> PacketDefinition:
+        """Validate and register the next version of a packet definition."""
+        existing = self._definitions.get(definition.id, {})
+        expected_version = max(existing, default=0) + 1
+        if definition.version != expected_version:
+            raise PacketVersionError(
+                f"Packet {definition.id!r} must be registered as version "
+                f"{expected_version}; received version {definition.version}."
+            )
+
+        # Exact dependencies must already exist. This also makes dependency
+        # load order explicit and prevents dangling references.
+        for dependency in definition.dependencies:
+            if not self.contains(dependency):
+                raise PacketDependencyError(
+                    f"Dependency {dependency.definition_id!r} version "
+                    f"{dependency.version} is not registered."
+                )
+
+        self._ensure_acyclic(definition)
+
+        expected_height = 1 + max(
+            (
+                self.get_definition(dependency).dependency_height
+                for dependency in definition.dependencies
+            ),
+            default=0,
+        )
+        stored = replace(
+            deepcopy(definition),
+            dependency_height=expected_height,
+        )
+
+        errors = validate_packet_definition(stored, self)
+        if errors:
+            raise PacketManagerError(
+                "Cannot register invalid packet definition: " + "; ".join(errors)
+            )
+
+        self._definitions.setdefault(stored.id, {})[stored.version] = stored
+        return deepcopy(stored)
+
+    def create_from_circuit(
+        self,
+        circuit,
+        *,
+        definition_id: str,
+        name: str,
+        description: str = "",
+    ) -> PacketDefinition:
+        """Create and register the next version from a workspace circuit.
+
+        A first save creates version 1. Subsequent saves with the same stable
+        definition ID create the next version and leave older versions intact.
+        """
+        next_version = max(self._definitions.get(definition_id, {}), default=0) + 1
+
+        # Fail with a library-level dependency error before circuit validation
+        # attempts to resolve packet component ports.
+        from .definitions import extract_packet_dependencies
+        for dependency in extract_packet_dependencies(circuit):
+            if not self.contains(dependency):
+                raise PacketDependencyError(
+                    f"Dependency {dependency.definition_id!r} version "
+                    f"{dependency.version} is not registered."
+                )
+
+        definition = create_packet_definition(
+            circuit,
+            definition_id=definition_id,
+            version=next_version,
+            name=name,
+            description=description,
+            packet_library=self,
+        )
+        return self.register(definition)
+
+    def all_latest(self) -> tuple[PacketDefinition, ...]:
+        """Return the latest version of every registered packet."""
+        return tuple(
+            deepcopy(versions[max(versions)])
+            for _, versions in sorted(self._definitions.items())
+            if versions
+        )
+
+    def _ensure_acyclic(self, candidate: PacketDefinition) -> None:
+        """Reject a dependency path that reaches the candidate packet ID."""
+        target_id = candidate.id
+        visiting: set[tuple[str, int]] = set()
+        visited: set[tuple[str, int]] = set()
+
+        def visit(reference: PacketReference) -> None:
+            key = (reference.definition_id, reference.version)
+            if reference.definition_id == target_id:
+                raise PacketDependencyError(
+                    f"Circular packet dependency involving {target_id!r}."
+                )
+            if key in visiting:
+                raise PacketDependencyError(
+                    f"Circular packet dependency detected at "
+                    f"{reference.definition_id!r} version {reference.version}."
+                )
+            if key in visited:
+                return
+            definition = self.get_definition(reference)
+            visiting.add(key)
+            for child in definition.dependencies:
+                visit(child)
+            visiting.remove(key)
+            visited.add(key)
+
+        for dependency in candidate.dependencies:
+            visit(dependency)
+
+
+# End of file: library/packet_manager.py
+
+# Start of file: main.py
+
+"""Application entry point for NAND Factory."""
+
+
+def main() -> None:
+    print("NAND Factory: project scaffold created.")
+
+
+if __name__ == "__main__":
+    main()
+
+
+# End of file: main.py
+
+# Start of file: tests/__init__.py
+
+
+
+# End of file: tests/__init__.py
+
+# Start of file: tests/test_circuit.py
+
+import unittest
+
+from core.circuit import Circuit, Connection
+from core.components import Component, ComponentType
+from core.ports import PortReference
+from core.validation import validate_circuit
+
+
+def ref(component_id, port_id):
+    return PortReference(component_id, port_id)
+
+
+class CircuitValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.circuit = Circuit("c1", "Test")
+        self.circuit.components = {
+            "input": Component("input", ComponentType.INPUT, 0, 0),
+            "nand": Component("nand", ComponentType.NAND, 100, 0),
+            "output": Component("output", ComponentType.OUTPUT, 200, 0),
+        }
+
+    def test_valid_input_nand_output_chain(self):
+        self.circuit.connections = {
+            "c1": Connection("c1", ref("input", "OUT"), ref("nand", "A")),
+            "c2": Connection("c2", ref("nand", "OUT"), ref("output", "IN")),
+        }
+        self.assertEqual(validate_circuit(self.circuit), [])
+
+    def test_output_fanout_is_valid(self):
+        self.circuit.components["nand2"] = Component(
+            "nand2", ComponentType.NAND, 100, 100
+        )
+        self.circuit.connections = {
+            "c1": Connection("c1", ref("input", "OUT"), ref("nand", "A")),
+            "c2": Connection("c2", ref("input", "OUT"), ref("nand2", "A")),
+        }
+        self.assertEqual(validate_circuit(self.circuit), [])
+
+    def test_input_cannot_have_two_drivers(self):
+        self.circuit.components["input2"] = Component(
+            "input2", ComponentType.INPUT, 0, 100
+        )
+        self.circuit.connections = {
+            "c1": Connection("c1", ref("input", "OUT"), ref("nand", "A")),
+            "c2": Connection("c2", ref("input2", "OUT"), ref("nand", "A")),
+        }
+        errors = validate_circuit(self.circuit)
+        self.assertTrue(any("multiple connections" in error for error in errors))
+
+    def test_connection_source_must_be_output(self):
+        self.circuit.connections = {
+            "c1": Connection("c1", ref("output", "IN"), ref("nand", "A"))
+        }
+        errors = validate_circuit(self.circuit)
+        self.assertTrue(any("source port must be an output" in e for e in errors))
+
+    def test_connection_target_must_be_input(self):
+        self.circuit.connections = {
+            "c1": Connection("c1", ref("input", "OUT"), ref("nand", "OUT"))
+        }
+        errors = validate_circuit(self.circuit)
+        self.assertTrue(any("target port must be an input" in e for e in errors))
+
+    def test_feedback_connection_is_not_rejected_as_a_cycle(self):
+        self.circuit.connections = {
+            "feedback": Connection(
+                "feedback", ref("nand", "OUT"), ref("nand", "A")
+            )
+        }
+        self.assertEqual(validate_circuit(self.circuit), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# End of file: tests/test_circuit.py
+
+# Start of file: tests/test_packet_definitions.py
+
+import unittest
+
+from core.circuit import Circuit, Connection
+from core.components import Component, ComponentType, PacketReference
+from core.ports import PortDirection, PortReference
+from library.definitions import (
+    PacketDefinition,
+    PacketInterfacePort,
+    build_packet_interface,
+    create_packet_definition,
+    extract_packet_dependencies,
+    validate_packet_definition,
+)
+
+
+class PacketDefinitionTests(unittest.TestCase):
+    def make_circuit(self):
+        circuit = Circuit("c1", "AND workspace")
+        circuit.components = {
+            "in_a": Component("in_a", ComponentType.INPUT, 0, 0, parameters={"label": "A"}),
+            "in_b": Component("in_b", ComponentType.INPUT, 0, 100, parameters={"label": "A"}),
+            "nand": Component("nand", ComponentType.NAND, 100, 0),
+            "out": Component("out", ComponentType.OUTPUT, 200, 0, parameters={"label": "Result"}),
+        }
+        return circuit
+
+    def test_interface_exposes_boundaries_with_public_directions(self):
+        interface = build_packet_interface(self.make_circuit())
+        self.assertEqual(
+            [(p.id, p.label, p.direction, p.boundary) for p in interface],
+            [
+                ("boundary:in_a", "A", PortDirection.INPUT, PortReference("in_a", "OUT")),
+                ("boundary:in_b", "A", PortDirection.INPUT, PortReference("in_b", "OUT")),
+                ("boundary:out", "Result", PortDirection.OUTPUT, PortReference("out", "IN")),
+            ],
+        )
+
+    def test_duplicate_labels_are_allowed(self):
+        definition = create_packet_definition(
+            self.make_circuit(), definition_id="and", version=1, name="AND"
+        )
+        self.assertEqual([p.label for p in definition.interface], ["A", "A", "Result"])
+        self.assertEqual(validate_packet_definition(definition), [])
+
+    def test_definition_is_a_snapshot_of_workspace_circuit(self):
+        circuit = self.make_circuit()
+        definition = create_packet_definition(
+            circuit, definition_id="and", version=1, name="AND"
+        )
+        circuit.components["in_a"].parameters["label"] = "Changed"
+        self.assertEqual(definition.interface[0].label, "A")
+        self.assertEqual(definition.circuit.components["in_a"].parameters["label"], "A")
+
+    def test_renaming_label_does_not_change_interface_port_id(self):
+        first = create_packet_definition(
+            self.make_circuit(), definition_id="and", version=1, name="AND"
+        )
+        changed = self.make_circuit()
+        changed.components["in_a"].parameters["label"] = "Left"
+        second = create_packet_definition(
+            changed, definition_id="and", version=2, name="AND"
+        )
+        self.assertEqual(first.interface[0].id, second.interface[0].id)
+        self.assertEqual(first.interface[0].label, "A")
+        self.assertEqual(second.interface[0].label, "Left")
+
+    def test_all_boundary_blocks_must_be_in_interface(self):
+        circuit = self.make_circuit()
+        definition = PacketDefinition(
+            id="and", version=1, name="AND", circuit=circuit,
+            interface=build_packet_interface(circuit)[:-1],
+        )
+        errors = validate_packet_definition(definition)
+        self.assertTrue(any("missing from the packet interface" in e for e in errors))
+
+    def test_interface_must_map_to_correct_boundary_direction(self):
+        circuit = self.make_circuit()
+        wrong = list(build_packet_interface(circuit))
+        wrong[0] = PacketInterfacePort(wrong[0].definition, PortReference("in_a", "IN"))
+        definition = PacketDefinition(
+            id="and", version=1, name="AND", circuit=circuit,
+            interface=tuple(wrong),
+        )
+        errors = validate_packet_definition(definition)
+        self.assertTrue(any("expected 'OUT'" in e for e in errors))
+
+    def test_packet_dependencies_are_unique_and_versioned(self):
+        circuit = self.make_circuit()
+        circuit.components["sub1"] = Component(
+            "sub1", ComponentType.PACKET, 10, 10, PacketReference("not", 2)
+        )
+        circuit.components["sub2"] = Component(
+            "sub2", ComponentType.PACKET, 20, 20, PacketReference("not", 2)
+        )
+        circuit.components["sub3"] = Component(
+            "sub3", ComponentType.PACKET, 30, 30, PacketReference("not", 3)
+        )
+        self.assertEqual(
+            extract_packet_dependencies(circuit),
+            (PacketReference("not", 2), PacketReference("not", 3)),
+        )
+
+    def test_invalid_circuit_cannot_become_packet(self):
+        circuit = self.make_circuit()
+        circuit.connections["broken"] = Connection(
+            "broken", PortReference("in_a", "OUT"), PortReference("missing", "A")
+        )
+        with self.assertRaisesRegex(ValueError, "invalid circuit"):
+            create_packet_definition(
+                circuit, definition_id="and", version=1, name="AND"
+            )
+
+    def test_boundary_without_custom_label_gets_default_label(self):
+        circuit = Circuit("c2", "Simple")
+        circuit.components["in"] = Component("in", ComponentType.INPUT, 0, 0)
+        interface = build_packet_interface(circuit)
+        self.assertEqual(interface[0].label, "INPUT")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# End of file: tests/test_packet_definitions.py
+
+# Start of file: tests/test_packet_manager.py
+
+import unittest
+
+from core.circuit import Circuit
+from core.components import Component, ComponentType, PacketReference
+from library.packet_manager import (
+    PacketDependencyError,
+    PacketManager,
+    PacketNotFoundError,
+    PacketVersionError,
+)
+
+
+def boundary_circuit(name="Circuit", packet_reference=None):
+    circuit = Circuit(name.lower().replace(" ", "_"), name)
+    circuit.components["input"] = Component(
+        "input", ComponentType.INPUT, 0, 0, parameters={"label": "A"}
+    )
+    if packet_reference is not None:
+        circuit.components["nested"] = Component(
+            "nested", ComponentType.PACKET, 100, 0,
+            packet_reference=packet_reference,
+        )
+    circuit.components["output"] = Component(
+        "output", ComponentType.OUTPUT, 200, 0, parameters={"label": "Result"}
+    )
+    return circuit
+
+
+class PacketManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.manager = PacketManager()
+
+    def test_register_and_retrieve_exact_version(self):
+        first = self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        self.assertEqual(first.version, 1)
+        loaded = self.manager.get_definition(PacketReference("packet_a", 1))
+        self.assertEqual(loaded.name, "Packet A")
+        self.assertEqual(loaded.dependency_height, 1)
+
+    def test_missing_exact_version_raises_clear_error(self):
+        with self.assertRaises(PacketNotFoundError):
+            self.manager.get_definition(PacketReference("missing", 1))
+
+    def test_versions_are_sequential_and_old_versions_remain(self):
+        first = self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        changed = boundary_circuit()
+        changed.components["input"].parameters["label"] = "Left"
+        second = self.manager.create_from_circuit(
+            changed, definition_id="packet_a", name="Packet A"
+        )
+        self.assertEqual((first.version, second.version), (1, 2))
+        self.assertEqual(self.manager.get_versions("packet_a"), (1, 2))
+        self.assertEqual(
+            self.manager.get_definition(PacketReference("packet_a", 1)).interface[0].label,
+            "A",
+        )
+        self.assertEqual(self.manager.get_latest("packet_a").interface[0].label, "Left")
+
+    def test_manual_registration_rejects_skipped_version(self):
+        definition = self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        invalid = type(definition)(
+            id="packet_a", version=3, name="Packet A",
+            circuit=definition.circuit, interface=definition.interface,
+            dependencies=definition.dependencies,
+        )
+        with self.assertRaises(PacketVersionError):
+            self.manager.register(invalid)
+
+    def test_nested_packet_resolves_exact_dependency_and_height(self):
+        self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        nested = self.manager.create_from_circuit(
+            boundary_circuit(packet_reference=PacketReference("packet_a", 1)),
+            definition_id="packet_b", name="Packet B",
+        )
+        self.assertEqual(nested.dependencies, (PacketReference("packet_a", 1),))
+        self.assertEqual(nested.dependency_height, 2)
+
+    def test_missing_dependency_is_rejected(self):
+        with self.assertRaises(PacketDependencyError):
+            self.manager.create_from_circuit(
+                boundary_circuit(packet_reference=PacketReference("missing", 1)),
+                definition_id="packet_b", name="Packet B",
+            )
+
+    def test_circular_dependency_is_rejected(self):
+        self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        self.manager.create_from_circuit(
+            boundary_circuit(packet_reference=PacketReference("packet_a", 1)),
+            definition_id="packet_b", name="Packet B",
+        )
+        with self.assertRaises(PacketDependencyError):
+            self.manager.create_from_circuit(
+                boundary_circuit(packet_reference=PacketReference("packet_b", 1)),
+                definition_id="packet_a", name="Packet A",
+            )
+
+    def test_returned_definition_cannot_mutate_manager_snapshot(self):
+        saved = self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        saved.circuit.name = "Mutated"
+        loaded = self.manager.get_latest("packet_a")
+        self.assertEqual(loaded.circuit.name, "Circuit")
+
+    def test_dependency_height_tracks_deepest_dependency(self):
+        self.manager.create_from_circuit(
+            boundary_circuit(), definition_id="packet_a", name="Packet A"
+        )
+        self.manager.create_from_circuit(
+            boundary_circuit(packet_reference=PacketReference("packet_a", 1)),
+            definition_id="packet_b", name="Packet B",
+        )
+        third = self.manager.create_from_circuit(
+            boundary_circuit(packet_reference=PacketReference("packet_b", 1)),
+            definition_id="packet_c", name="Packet C",
+        )
+        self.assertEqual(third.dependency_height, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# End of file: tests/test_packet_manager.py
+
+# Start of file: tests/test_ports.py
+
+import unittest
+
+from core.components import Component, ComponentType, PacketReference
+from core.component_registry import (
+    MissingPacketDefinitionError,
+    get_component_ports,
+)
+from core.ports import PortDefinition, PortDirection, PortReference
+
+
+class FakePacketLibrary:
+    def __init__(self, definition):
+        self.definition = definition
+
+    def get_definition(self, reference):
+        if (
+            reference.definition_id != self.definition.id
+            or reference.version != self.definition.version
+        ):
+            raise LookupError(reference)
+        return self.definition
+
+
+class FakeInterfaceEntry:
+    def __init__(self, definition):
+        self.definition = definition
+
+
+class FakeDefinition:
+    id = "packet_and"
+    version = 1
+
+    def __init__(self):
+        self.interface = (
+            FakeInterfaceEntry(
+                PortDefinition("input_a", "A", PortDirection.INPUT)
+            ),
+            FakeInterfaceEntry(
+                PortDefinition("input_b", "A", PortDirection.INPUT)
+            ),
+            FakeInterfaceEntry(
+                PortDefinition("output", "Result", PortDirection.OUTPUT)
+            ),
+        )
+
+
+class PortLookupTests(unittest.TestCase):
+    def test_nand_has_two_inputs_and_one_output(self):
+        component = Component("nand1", ComponentType.NAND, 0, 0)
+        ports = get_component_ports(component)
+        self.assertEqual(
+            [(p.id, p.direction) for p in ports],
+            [
+                ("A", PortDirection.INPUT),
+                ("B", PortDirection.INPUT),
+                ("OUT", PortDirection.OUTPUT),
+            ],
+        )
+
+    def test_input_boundary_has_output_port(self):
+        component = Component("in1", ComponentType.INPUT, 0, 0)
+        ports = get_component_ports(component)
+        self.assertEqual(len(ports), 1)
+        self.assertEqual(ports[0].direction, PortDirection.OUTPUT)
+
+    def test_output_boundary_has_input_port(self):
+        component = Component("out1", ComponentType.OUTPUT, 0, 0)
+        ports = get_component_ports(component)
+        self.assertEqual(len(ports), 1)
+        self.assertEqual(ports[0].direction, PortDirection.INPUT)
+
+    def test_packet_uses_exact_definition_interface(self):
+        definition = FakeDefinition()
+        component = Component(
+            "and1",
+            ComponentType.PACKET,
+            0,
+            0,
+            PacketReference("packet_and", 1),
+        )
+        ports = get_component_ports(component, FakePacketLibrary(definition))
+        self.assertEqual([p.label for p in ports], ["A", "A", "Result"])
+
+    def test_packet_lookup_requires_library(self):
+        component = Component(
+            "and1",
+            ComponentType.PACKET,
+            0,
+            0,
+            PacketReference("packet_and", 1),
+        )
+        with self.assertRaises(MissingPacketDefinitionError):
+            get_component_ports(component)
+
+    def test_port_ids_and_references_are_stable_values(self):
+        self.assertEqual(
+            PortReference("component_1", "OUT"),
+            PortReference("component_1", "OUT"),
+        )
+        self.assertNotEqual(
+            PortDefinition("p1", "A", PortDirection.INPUT),
+            PortDefinition("p1", "B", PortDirection.INPUT),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# End of file: tests/test_ports.py
+
+# Start of file: tests/test_simulation.py
+
+import unittest
+
+from core.simulation import SimulationState
+
+
+class SimulationStateTests(unittest.TestCase):
+    def test_state_starts_empty(self):
+        state = SimulationState()
+        self.assertEqual(state.signals, {})
+        self.assertEqual(state.component_states, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# End of file: tests/test_simulation.py
+
