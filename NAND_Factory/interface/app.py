@@ -235,7 +235,7 @@ class NandFactoryApp(tk.Tk):
             "output_result": Component(
                 id="output_result",
                 type=ComponentType.OUTPUT,
-                x=740,
+                x=660,
                 y=280,
             ),
         }
