@@ -1,0 +1,179 @@
+{
+  "format_version": 1,
+  "definition": {
+    "id": "or",
+    "version": 1,
+    "name": "OR",
+    "description": "",
+    "dependency_height": 1,
+    "dependencies": [],
+    "interface": [
+      {
+        "definition": {
+          "id": "boundary:input_1",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_1",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_2",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_2",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_1",
+          "label": "OUTPUT",
+          "direction": "output"
+        },
+        "boundary": {
+          "component_id": "output_1",
+          "port_id": "IN"
+        }
+      }
+    ],
+    "circuit": {
+      "id": "demo_circuit",
+      "name": "NAND Demo",
+      "components": [
+        {
+          "id": "input_1",
+          "type": "input",
+          "x": 180,
+          "y": 208,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_2",
+          "type": "input",
+          "x": 174,
+          "y": 343,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "output_1",
+          "type": "output",
+          "x": 827,
+          "y": 282,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "nand_1",
+          "type": "nand",
+          "x": 543,
+          "y": 274,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "nand_2",
+          "type": "nand",
+          "x": 370,
+          "y": 215,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "nand_3",
+          "type": "nand",
+          "x": 359,
+          "y": 323,
+          "packet_reference": null,
+          "parameters": {}
+        }
+      ],
+      "connections": [
+        {
+          "id": "connection_1",
+          "source": {
+            "component_id": "input_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_2",
+            "port_id": "A"
+          }
+        },
+        {
+          "id": "connection_2",
+          "source": {
+            "component_id": "input_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_2",
+            "port_id": "B"
+          }
+        },
+        {
+          "id": "connection_3",
+          "source": {
+            "component_id": "input_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_3",
+            "port_id": "A"
+          }
+        },
+        {
+          "id": "connection_4",
+          "source": {
+            "component_id": "input_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_3",
+            "port_id": "B"
+          }
+        },
+        {
+          "id": "connection_5",
+          "source": {
+            "component_id": "nand_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_1",
+            "port_id": "A"
+          }
+        },
+        {
+          "id": "connection_6",
+          "source": {
+            "component_id": "nand_3",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_1",
+            "port_id": "B"
+          }
+        },
+        {
+          "id": "connection_7",
+          "source": {
+            "component_id": "nand_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "output_1",
+            "port_id": "IN"
+          }
+        }
+      ]
+    }
+  }
+}

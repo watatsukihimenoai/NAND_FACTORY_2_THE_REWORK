@@ -262,6 +262,46 @@ class LibraryStorageTests(unittest.TestCase):
             report.pending[PacketReference("not", 2)],
         )
 
+def test_nested_packet_is_saved_as_exact_reference(self):
+    self.make_packet("not")
+
+    wrapper = self.make_packet(
+        "wrapper",
+        PacketReference("not", 1),
+    )
+
+    path = self.storage.save_definition(wrapper)
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    nested_component = next(
+        component
+        for component in data["definition"]["circuit"]["components"]
+        if component["type"] == "packet"
+    )
+
+    self.assertEqual(
+        nested_component["packet_reference"],
+        {
+            "definition_id": "not",
+            "version": 1,
+        },
+    )
+
+    self.assertEqual(
+        data["definition"]["dependencies"],
+        [
+            {
+                "definition_id": "not",
+                "version": 1,
+            }
+        ],
+    )
+
+    self.assertEqual(
+        data["definition"]["dependency_height"],
+        2,
+    )
 
 if __name__ == "__main__":
     unittest.main()

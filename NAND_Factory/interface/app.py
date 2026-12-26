@@ -15,8 +15,13 @@ from interface.canvas import CircuitCanvas
 from interface.interactions import EditorInteractions
 from interface.toolbar import ComponentToolbar
 
-from library.packet_manager import PacketManager
+import re
+from pathlib import Path
+from tkinter import simpledialog
 
+from library.definitions import create_packet_definition
+from library.library_storage import LibraryStorage
+from library.packet_manager import PacketManager, PacketNotFoundError
 
 class NandFactoryApp(tk.Tk):
     """Compact editor shell around the backend circuit model."""
@@ -37,9 +42,16 @@ class NandFactoryApp(tk.Tk):
         self.minsize(760, 480)
         self.configure(background=self.COLORS["window"])
 
-        self.packet_manager = PacketManager()
-        self.circuit = self._build_demo_circuit()
+        self.library_storage = LibraryStorage.from_project_root(
+            Path(__file__).resolve().parents[1]
+        )
 
+        load_report = self.library_storage.load_library()
+        self.packet_manager = load_report.manager
+        self.library_load_report = load_report
+
+        self.circuit = self._build_demo_circuit()
+    
         self.simulation_engine = SimulationEngine()
         self.simulation_state = None
 
@@ -174,6 +186,7 @@ class NandFactoryApp(tk.Tk):
         self.toolbar = ComponentToolbar(
             root,
             self._on_tool_selected,
+            self._save_as_packet,
             style="Toolbar.TFrame",
             padding=(8, 5),
         )
@@ -253,6 +266,88 @@ class NandFactoryApp(tk.Tk):
 
         return f"{prefix}_{index}"
 
+    def _save_as_packet(self) -> None:
+        """Save the current circuit as a new immutable packet version."""
+
+        name = simpledialog.askstring(
+            "Save as Packet",
+            "Packet name:",
+            parent=self,
+        )
+
+        if name is None:
+            return
+
+        name = name.strip()
+
+        if not name:
+            self.status_label.configure(
+                text="Packet name cannot be empty"
+            )
+            return
+
+        description = simpledialog.askstring(
+            "Packet Description",
+            "Description (optional):",
+            parent=self,
+        )
+
+        if description is None:
+            description = ""
+
+        # Generate a stable filename-safe identity from the packet name.
+        definition_id = re.sub(
+            r"[^a-z0-9]+",
+            "_",
+            name.casefold(),
+        ).strip("_")
+
+        if not definition_id:
+            self.status_label.configure(
+                text="Could not generate a valid packet ID from that name"
+            )
+            return
+
+        # Saving the same packet name again creates a new version.
+        try:
+            versions = self.packet_manager.get_versions(definition_id)
+            next_version = versions[-1] + 1
+        except PacketNotFoundError:
+            next_version = 1
+
+        try:
+            # Build and validate a snapshot. This preserves every component,
+            # connection, interface label, and exact nested packet reference.
+            definition = create_packet_definition(
+                self.circuit,
+                definition_id=definition_id,
+                version=next_version,
+                name=name,
+                description=description,
+                packet_library=self.packet_manager,
+            )
+
+            # Persist first. A failed disk save must not register a phantom
+            # version in the in-memory packet library.
+            saved_path = self.library_storage.save_definition(definition)
+
+            # Register the persisted definition for immediate use in the editor.
+            definition = self.packet_manager.register(definition)
+
+        except Exception as exc:
+            self.status_label.configure(
+                text=f"Could not save packet: {exc}"
+            )
+            return
+
+        self.status_label.configure(
+            text=(
+                f"Saved {definition.name} v{definition.version} "
+                f"| Dependency height: {definition.dependency_height} "
+                f"| {saved_path.name}"
+            )
+        )
+    
     def _place_component(
         self,
         tool: str,

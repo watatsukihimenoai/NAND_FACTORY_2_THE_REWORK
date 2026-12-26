@@ -5,7 +5,7 @@ from tkinter import ttk
 
 
 class ComponentToolbar(ttk.Frame):
-    """Toolbar for selecting components to place."""
+    """Toolbar for selecting components and saving packets."""
 
     TOOLS = (
         ("SELECT", None),
@@ -15,7 +15,13 @@ class ComponentToolbar(ttk.Frame):
         ("PACKETS", "packet"),
     )
 
-    def __init__(self, master, on_tool_selected, **kwargs):
+    def __init__(
+        self,
+        master,
+        on_tool_selected,
+        on_save_packet,
+        **kwargs,
+    ):
         super().__init__(master, **kwargs)
 
         self.on_tool_selected = on_tool_selected
@@ -34,9 +40,19 @@ class ComponentToolbar(ttk.Frame):
                 text=label,
                 command=lambda selected=tool: self.select_tool(selected),
             )
-
             button.pack(side=tk.LEFT, padx=3, pady=2)
             self.buttons[tool] = button
+
+        ttk.Separator(
+            self,
+            orient=tk.VERTICAL,
+        ).pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=3)
+
+        ttk.Button(
+            self,
+            text="SAVE AS PACKET",
+            command=on_save_packet,
+        ).pack(side=tk.LEFT, padx=3, pady=2)
 
         self.select_tool(None)
 
