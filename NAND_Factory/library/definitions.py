@@ -54,7 +54,6 @@ class PacketDefinition:
     description: str = ""
     category: str = "Uncategorized"
     dependencies: tuple[PacketReference, ...] = ()
-    dependencies: tuple[PacketReference, ...] = ()
     dependency_height: int = 1
 
     def __post_init__(self) -> None:
@@ -253,7 +252,6 @@ def create_packet_definition(
         version=version,
         name=name,
         description=description,
-        category=category,
         circuit=circuit_snapshot,
         interface=build_packet_interface(circuit_snapshot),
         dependencies=dependencies,

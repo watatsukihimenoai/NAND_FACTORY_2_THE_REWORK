@@ -1,151 +1,200 @@
-"""Category-based packet library browser."""
+"""In-memory packet library manager.
 
-import tkinter as tk
-from tkinter import ttk
+Persistent JSON storage is intentionally kept out of this module. The manager
+owns packet identity/version rules and resolves exact immutable snapshots.
+"""
 
-from library.categories import group_by_category
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import replace
+
+from core.components import PacketReference
+from .definitions import (
+    PacketDefinition,
+    create_packet_definition,
+    validate_packet_definition,
+)
 
 
-class PacketBrowser(tk.Toplevel):
-    """Browse packet definitions by category and select one for placement."""
+class PacketManagerError(Exception):
+    """Base class for packet-library lifecycle errors."""
 
-    def __init__(self, master, definitions, on_select):
-        super().__init__(master)
 
-        self.on_select = on_select
-        self.groups = group_by_category(definitions)
-        self.categories = list(self.groups)
-        self.current_packets = []
+class PacketNotFoundError(PacketManagerError, LookupError):
+    """The requested packet definition or version is not registered."""
 
-        self.title("Packet Library")
-        self.resizable(False, False)
-        self.transient(master.winfo_toplevel())
 
-        self._build_layout()
+class PacketVersionError(PacketManagerError, ValueError):
+    """A packet version does not follow the library's version rules."""
 
-        if self.categories:
-            self.category_list.selection_set(0)
-            self._show_category(self.categories[0])
-        else:
-            self.packet_list.insert(tk.END, "No packets available")
-            self.place_button.configure(state=tk.DISABLED)
 
-        self.update_idletasks()
+class PacketDependencyError(PacketManagerError, ValueError):
+    """A packet has a missing, invalid, or circular dependency."""
 
-        x = master.winfo_rootx()
-        y = master.winfo_rooty() + master.winfo_height() + 4
 
-        self.geometry(f"+{x}+{y}")
+class PacketManager:
+    """Manage packet definitions in memory, indexed by stable ID and version.
 
-    def _build_layout(self):
-        container = ttk.Frame(self, padding=10)
-        container.pack(fill=tk.BOTH, expand=True)
+    Definitions are copied on insertion and retrieval so callers cannot mutate
+    the manager's stored snapshots through ordinary object references.
+    """
 
-        ttk.Label(
-            container,
-            text="PACKET LIBRARY",
-            font=("Segoe UI", 10, "bold"),
-        ).pack(anchor="w", pady=(0, 8))
+    def __init__(self) -> None:
+        self._definitions: dict[str, dict[int, PacketDefinition]] = {}
 
-        browser = ttk.Frame(container)
-        browser.pack(fill=tk.BOTH, expand=True)
+    def get_definition(self, reference: PacketReference) -> PacketDefinition:
+        """Resolve one exact definition version."""
+        try:
+            definition = self._definitions[reference.definition_id][reference.version]
+        except KeyError as exc:
+            raise PacketNotFoundError(
+                f"Packet definition {reference.definition_id!r} "
+                f"version {reference.version} is unavailable."
+            ) from exc
+        return deepcopy(definition)
 
-        category_frame = ttk.Frame(browser)
-        category_frame.pack(side=tk.LEFT, fill=tk.Y)
+    def get_latest(self, definition_id: str) -> PacketDefinition:
+        """Return the highest registered version for a packet ID."""
+        versions = self._definitions.get(definition_id)
+        if not versions:
+            raise PacketNotFoundError(
+                f"Packet definition {definition_id!r} is unavailable."
+            )
+        return deepcopy(versions[max(versions)])
 
-        packet_frame = ttk.Frame(browser)
-        packet_frame.pack(
-            side=tk.LEFT,
-            fill=tk.BOTH,
-            expand=True,
-            padx=(10, 0),
+    def get_versions(self, definition_id: str) -> tuple[int, ...]:
+        """Return registered version numbers in ascending order."""
+        versions = self._definitions.get(definition_id)
+        if not versions:
+            raise PacketNotFoundError(
+                f"Packet definition {definition_id!r} is unavailable."
+            )
+        return tuple(sorted(versions))
+
+    def contains(self, reference: PacketReference) -> bool:
+        """Whether the exact packet version is registered."""
+        return (
+            reference.definition_id in self._definitions
+            and reference.version in self._definitions[reference.definition_id]
         )
 
-        ttk.Label(
-            category_frame,
-            text="CATEGORIES",
-        ).pack(anchor="w", pady=(0, 4))
+    def register(self, definition: PacketDefinition) -> PacketDefinition:
+        """Validate and register the next version of a packet definition."""
+        existing = self._definitions.get(definition.id, {})
+        expected_version = max(existing, default=0) + 1
 
-        ttk.Label(
-            packet_frame,
-            text="PACKETS",
-        ).pack(anchor="w", pady=(0, 4))
-
-        self.category_list = tk.Listbox(
-            category_frame,
-            width=22,
-            height=12,
-            exportselection=False,
-            activestyle="none",
-        )
-        self.category_list.pack(fill=tk.Y, expand=True)
-
-        self.packet_list = tk.Listbox(
-            packet_frame,
-            width=34,
-            height=12,
-            exportselection=False,
-            activestyle="none",
-        )
-        self.packet_list.pack(fill=tk.BOTH, expand=True)
-
-        for category in self.categories:
-            count = len(self.groups[category])
-            self.category_list.insert(
-                tk.END,
-                f"{category}  ({count})",
+        if definition.version != expected_version:
+            raise PacketVersionError(
+                f"Packet {definition.id!r} must be registered as version "
+                f"{expected_version}; received version {definition.version}."
             )
 
-        self.category_list.bind(
-            "<<ListboxSelect>>",
-            self._on_category_selected,
+        for dependency in definition.dependencies:
+            if not self.contains(dependency):
+                raise PacketDependencyError(
+                    f"Dependency {dependency.definition_id!r} version "
+                    f"{dependency.version} is not registered."
+                )
+
+        self._ensure_acyclic(definition)
+
+        expected_height = 1 + max(
+            (
+                self.get_definition(dependency).dependency_height
+                for dependency in definition.dependencies
+            ),
+            default=0,
         )
 
-        self.packet_list.bind(
-            "<Double-Button-1>",
-            lambda _event: self._select_packet(),
+        stored = replace(
+            deepcopy(definition),
+            dependency_height=expected_height,
         )
 
-        self.place_button = ttk.Button(
-            container,
-            text="PLACE PACKET",
-            command=self._select_packet,
-        )
-        self.place_button.pack(anchor="e", pady=(9, 0))
-
-    def _on_category_selected(self, _event=None):
-        selection = self.category_list.curselection()
-
-        if not selection:
-            return
-
-        index = selection[0]
-        self._show_category(self.categories[index])
-
-    def _show_category(self, category):
-        self.current_packets = self.groups.get(category, [])
-
-        self.packet_list.delete(0, tk.END)
-
-        for definition in self.current_packets:
-            self.packet_list.insert(
-                tk.END,
-                f"{definition.name}  (v{definition.version})",
+        errors = validate_packet_definition(stored, self)
+        if errors:
+            raise PacketManagerError(
+                "Cannot register invalid packet definition: " + "; ".join(errors)
             )
 
-        if self.current_packets:
-            self.packet_list.selection_set(0)
-            self.place_button.configure(state=tk.NORMAL)
-        else:
-            self.place_button.configure(state=tk.DISABLED)
+        self._definitions.setdefault(stored.id, {})[stored.version] = stored
+        return deepcopy(stored)
 
-    def _select_packet(self):
-        selection = self.packet_list.curselection()
+    def create_from_circuit(
+        self,
+        circuit,
+        *,
+        definition_id: str,
+        name: str,
+        description: str = "",
+        category: str = "Uncategorized",
+    ) -> PacketDefinition:
+        """Create and register the next version from a workspace circuit."""
+        next_version = (
+            max(self._definitions.get(definition_id, {}), default=0) + 1
+        )
 
-        if not selection:
-            return
+        from .definitions import extract_packet_dependencies
 
-        definition = self.current_packets[selection[0]]
+        for dependency in extract_packet_dependencies(circuit):
+            if not self.contains(dependency):
+                raise PacketDependencyError(
+                    f"Dependency {dependency.definition_id!r} version "
+                    f"{dependency.version} is not registered."
+                )
 
-        self.on_select(definition)
-        self.destroy()
+        definition = create_packet_definition(
+            circuit,
+            definition_id=definition_id,
+            version=next_version,
+            name=name,
+            description=description,
+            category=category,
+            packet_library=self,
+        )
+
+        return self.register(definition)
+
+    def all_latest(self) -> tuple[PacketDefinition, ...]:
+        """Return the latest version of every registered packet."""
+        return tuple(
+            deepcopy(versions[max(versions)])
+            for _, versions in sorted(self._definitions.items())
+            if versions
+        )
+
+    def _ensure_acyclic(self, candidate: PacketDefinition) -> None:
+        """Reject a dependency path that reaches the candidate packet ID."""
+        target_id = candidate.id
+        visiting: set[tuple[str, int]] = set()
+        visited: set[tuple[str, int]] = set()
+
+        def visit(reference: PacketReference) -> None:
+            key = (reference.definition_id, reference.version)
+
+            if reference.definition_id == target_id:
+                raise PacketDependencyError(
+                    f"Circular packet dependency involving {target_id!r}."
+                )
+
+            if key in visiting:
+                raise PacketDependencyError(
+                    f"Circular packet dependency detected at "
+                    f"{reference.definition_id!r} version {reference.version}."
+                )
+
+            if key in visited:
+                return
+
+            definition = self.get_definition(reference)
+            visiting.add(key)
+
+            for child in definition.dependencies:
+                visit(child)
+
+            visiting.remove(key)
+            visited.add(key)
+
+        for dependency in candidate.dependencies:
+            visit(dependency)
