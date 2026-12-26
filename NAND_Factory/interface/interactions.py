@@ -5,7 +5,7 @@ from core.ports import PortDirection, PortReference
 
 
 class EditorInteractions:
-    """Handle placement, selection, dragging, wiring and deletion."""
+    """Handle placement, selection, dragging, wiring, rotation and deletion."""
 
     DRAG_THRESHOLD = 3
 
@@ -46,11 +46,67 @@ class EditorInteractions:
         canvas.bind("<Delete>", self._on_delete_key)
         canvas.bind("<BackSpace>", self._on_delete_key)
 
+        canvas.bind("<KeyPress-q>", self._on_rotate_key)
+        canvas.bind("<KeyPress-Q>", self._on_rotate_key)
+        canvas.bind("<KeyPress-e>", self._on_rotate_key)
+        canvas.bind("<KeyPress-E>", self._on_rotate_key)
+
     def set_tool(self, tool: str | None) -> None:
         self.active_tool = tool
 
+    def _rotate_component(self, component, degrees: int) -> None:
+        """Rotate a component without changing its identity or connections."""
+
+        component.rotation = (component.rotation + degrees) % 360
+
+        self.canvas.redraw()
+
+        direction = (
+            "counterclockwise"
+            if degrees < 0
+            else "clockwise"
+        )
+
+        self.on_status(
+            f"Rotated {component.id} {direction} "
+            f"to {component.rotation}°"
+        )
+
+    def _on_rotate_key(self, event):
+        """Q rotates counterclockwise; E rotates clockwise."""
+
+        component_id = self.canvas.selected_component_id
+
+        if component_id is None:
+            return
+
+        component = self.canvas.circuit.components.get(component_id)
+
+        if component is None:
+            return
+
+        key = event.keysym.lower()
+
+        if key == "q":
+            self._rotate_component(component, -90)
+        elif key == "e":
+            self._rotate_component(component, 90)
+
+        return "break"
+
     def _on_press(self, event) -> None:
         self.canvas.focus_set()
+
+        # Rotation controls take priority over ports and component bodies.
+        rotation_hit = self.canvas.rotation_control_at(
+            event.x,
+            event.y,
+        )
+
+        if rotation_hit is not None:
+            component, degrees = rotation_hit
+            self._rotate_component(component, degrees)
+            return
 
         hit_port = self.canvas.port_at(event.x, event.y)
 

@@ -32,7 +32,9 @@ class CircuitCanvas(tk.Canvas):
     WIRE_HIT_TOLERANCE = 7
 
     GEOMETRY = DEFAULT_GEOMETRY_SETTINGS
-
+    ROTATION_CONTROL_SIZE = 18
+    ROTATION_CONTROL_GAP = 3
+    
     COLORS = {
         "background": "#EEEEEC",
         "grid": "#E2E2DF",
@@ -64,7 +66,8 @@ class CircuitCanvas(tk.Canvas):
 
         self.selected_component_id: str | None = None
         self.temporary_wire = None
-
+        self.redraw_count = 0
+        
         self.component_font = tkfont.Font(
             root=self,
             family="Segoe UI",
@@ -107,6 +110,7 @@ class CircuitCanvas(tk.Canvas):
         self.redraw()
 
     def redraw(self) -> None:
+        self.redraw_count += 1
         self.delete("all")
         self._draw_grid()
 
@@ -149,7 +153,7 @@ class CircuitCanvas(tk.Canvas):
 
         if component.type is ComponentType.INPUT:
             value = int(self.input_values.get(component.id, False))
-            return f"INPUT  {value}"
+            return f"IN  {value}"
 
         if component.type is ComponentType.OUTPUT:
             value = self.output_values.get(component.id)
@@ -158,8 +162,8 @@ class CircuitCanvas(tk.Canvas):
             if custom_label:
                 return f"{custom_label}  {value_text}"
 
-            return f"OUTPUT  {value_text}"
-
+            return f"OUT  {value_text}"
+        
         if custom_label:
             return str(custom_label)
 
@@ -480,6 +484,7 @@ class CircuitCanvas(tk.Canvas):
                     outline=color,
                     tags=tags,
                 )
+        self._draw_rotation_controls(component, geometry)
 
     def component_at(self, x: float, y: float) -> Component | None:
         """Find the topmost component under a canvas coordinate."""
@@ -493,3 +498,95 @@ class CircuitCanvas(tk.Canvas):
                     return self.circuit.components.get(component_id)
 
         return None
+
+    def _rotation_control_bounds(self, component, geometry):
+        """Return the Q and E control rectangles for a component."""
+
+        right = component.x + geometry.width / 2
+        top = component.y - geometry.height / 2
+
+        size = self.ROTATION_CONTROL_SIZE
+        gap = self.ROTATION_CONTROL_GAP
+
+        # Controls sit just above the component's upper-right corner.
+        e_right = right
+        q_right = e_right - size - gap
+
+        y2 = top - 3
+        y1 = y2 - size
+
+        return {
+            -90: (
+                q_right - size,
+                y1,
+                q_right,
+                y2,
+            ),
+            90: (
+                e_right - size,
+                y1,
+                e_right,
+                y2,
+            ),
+        }
+
+    def rotation_control_at(self, x, y):
+        """Return (component, degrees) if a Q/E control was clicked."""
+
+        component_id = self.selected_component_id
+
+        if component_id is None:
+            return None
+
+        component = self.circuit.components.get(component_id)
+
+        if component is None:
+            return None
+
+        geometry = self._component_geometry(component)
+
+        for degrees, bounds in self._rotation_control_bounds(
+            component,
+            geometry,
+        ).items():
+            x1, y1, x2, y2 = bounds
+
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                return component, degrees
+
+        return None
+
+    def _draw_rotation_controls(self, component, geometry):
+        """Draw compact rotation controls for the selected component."""
+
+        if component.id != self.selected_component_id:
+            return
+
+        controls = self._rotation_control_bounds(
+            component,
+            geometry,
+        )
+
+        for degrees, bounds in controls.items():
+            x1, y1, x2, y2 = bounds
+            label = "Q" if degrees == -90 else "E"
+
+            self.create_rectangle(
+                x1,
+                y1,
+                x2,
+                y2,
+                fill="#F5F5F2",
+                outline=self.COLORS["component_selected"],
+                width=1,
+                tags=("rotation_control",),
+            )
+
+            self.create_text(
+                (x1 + x2) / 2,
+                (y1 + y2) / 2,
+                text=label,
+                fill=self.COLORS["text"],
+                font=("Segoe UI", 8, "bold"),
+                tags=("rotation_control",),
+            )

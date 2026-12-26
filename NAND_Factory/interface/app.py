@@ -1,5 +1,7 @@
 """Main NAND Factory editor window."""
 
+import time
+
 from __future__ import annotations
 
 import tkinter as tk
@@ -56,7 +58,7 @@ class NandFactoryApp(tk.Tk):
     
         self.simulation_engine = SimulationEngine()
         self.simulation_state = None
-
+        self.last_simulation_duration_ms = None
         self._configure_styles()
 
         self.input_values = {
@@ -69,7 +71,11 @@ class NandFactoryApp(tk.Tk):
 
         # Evaluate the initial circuit immediately.
         self._recalculate_simulation()
-        
+        self._fps_last_time = time.perf_counter()
+        self._fps_last_redraw_count = self.canvas.redraw_count
+
+        self.after(500, self._update_performance_hud)
+                
     def _toggle_input(self, component: Component) -> None:
         if component.type is not ComponentType.INPUT:
             return
@@ -129,6 +135,8 @@ class NandFactoryApp(tk.Tk):
     def _recalculate_simulation(self) -> bool:
         """Evaluate the circuit and update all signal visuals."""
 
+        started = time.perf_counter()
+
         try:
             self.simulation_state = self.simulation_engine.evaluate(
                 self.circuit,
@@ -137,12 +145,14 @@ class NandFactoryApp(tk.Tk):
             )
 
         except (SimulationError, ValueError) as exc:
+            self.last_simulation_duration_ms = (
+                time.perf_counter() - started
+            ) * 1000
+
             self.simulation_state = None
 
-            # Clear active signals when evaluation fails.
             self.canvas.set_active_ports(set())
 
-            # Show unknown values on every OUTPUT block.
             unknown_outputs = {
                 component.id: None
                 for component in self.circuit.components.values()
@@ -157,7 +167,10 @@ class NandFactoryApp(tk.Tk):
 
             return False
 
-        # Every port carrying a 1 becomes green.
+        self.last_simulation_duration_ms = (
+            time.perf_counter() - started
+        ) * 1000
+
         active_ports = {
             (reference.component_id, reference.port_id)
             for reference, value in self.simulation_state.signals.items()
@@ -166,13 +179,12 @@ class NandFactoryApp(tk.Tk):
 
         self.canvas.set_active_ports(active_ports)
 
-        # Update the displayed values on OUTPUT blocks.
         self.canvas.set_output_values(
             self.simulation_state.output_values
         )
 
         return True
-    
+        
     def _build_layout(self) -> None:
         root = ttk.Frame(
             self,
@@ -232,6 +244,14 @@ class NandFactoryApp(tk.Tk):
         )
 
         self.status_label.pack(side=tk.LEFT)
+        
+        self.performance_label = ttk.Label(
+            status,
+            text="FPS -- | SIM --",
+            style="Status.TLabel",
+        )
+
+        self.performance_label.pack(side=tk.RIGHT)
 
         self.interactions = EditorInteractions(
             self.canvas,
@@ -738,6 +758,37 @@ class NandFactoryApp(tk.Tk):
                     f"{connection.target.port_id}"
                 )
             )
+    
+    def _update_performance_hud(self) -> None:
+        """Display actual canvas redraw rate and simulation event duration."""
+
+        now = time.perf_counter()
+        elapsed = now - self._fps_last_time
+
+        redraw_count = self.canvas.redraw_count
+        redraws = redraw_count - self._fps_last_redraw_count
+
+        fps = redraws / elapsed if elapsed > 0 else 0.0
+
+        if self.last_simulation_duration_ms is None:
+            simulation_text = "--"
+        else:
+            simulation_text = (
+                f"{self.last_simulation_duration_ms:.2f} ms/event"
+            )
+
+        self.performance_label.configure(
+            text=(
+                f"FPS {fps:.1f}  |  "
+                f"SIM {simulation_text}  |  "
+                "EVENT-DRIVEN"
+            )
+        )
+
+        self._fps_last_time = now
+        self._fps_last_redraw_count = redraw_count
+
+        self.after(500, self._update_performance_hud)
     
     def run(self) -> None:
         self.mainloop()

@@ -82,7 +82,14 @@ class SimulationEngine:
 
         evaluation_order = self._get_evaluation_order(circuit)
         state = SimulationState()
-
+        
+        # Index each input's driver once instead of scanning every connection
+        # whenever a component input is evaluated.
+        incoming_connections = {
+            connection.target: connection.source
+            for connection in circuit.connections.values()
+        }
+        
         # Initialize every port as unknown.
         for component in circuit.components.values():
             for port in get_component_ports(component, packet_library):
@@ -104,8 +111,8 @@ class SimulationEngine:
 
             for port in input_ports:
                 value = self._read_input_signal(
-                    circuit,
                     state,
+                    incoming_connections,
                     component.id,
                     port.id,
                 )
@@ -255,22 +262,21 @@ class SimulationEngine:
 
     @staticmethod
     def _read_input_signal(
-        circuit: Circuit,
         state: SimulationState,
+        incoming_connections: Mapping[PortReference, PortReference],
         component_id: str,
         port_id: str,
     ) -> Signal:
-        """Read the signal connected to an input port, or None if unconnected."""
+        """Read an input signal using the prebuilt connection index."""
 
-        for connection in circuit.connections.values():
-            if (
-                connection.target.component_id == component_id
-                and connection.target.port_id == port_id
-            ):
-                return state.signals.get(connection.source)
+        target = PortReference(component_id, port_id)
+        source = incoming_connections.get(target)
 
-        return None
+        if source is None:
+            return None
 
+        return state.signals.get(source)
+    
     @staticmethod
     def _get_evaluation_order(circuit: Circuit) -> list[str]:
         """Return a stable topological order or reject combinational feedback."""
