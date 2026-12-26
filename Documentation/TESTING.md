@@ -1,10 +1,17 @@
 # NAND Factory 2.0 — Testing Strategy
 
-**Status:** Active; automated unit tests are implemented for the core model, packet definitions, and in-memory packet manager.
+**Status:** Active
+**Last updated:** 2026-12-26
+
+Automated tests cover the core circuit model, packet definitions, packet management, persistence, simulation, and related behavior.
+
+Graphical behavior is additionally verified through manual application testing.
 
 ## 1. Purpose
 
-Tests are evidence that each milestone works. A milestone is not complete merely because code runs or a feature appears to work manually.
+Tests are evidence that each milestone works.
+
+A milestone is not complete merely because code runs or a feature appears to work manually.
 
 The core must be testable without launching the graphical interface.
 
@@ -16,117 +23,211 @@ The core must be testable without launching the graphical interface.
 - Test invalid inputs and failure cases, not only successful paths.
 - Test serialization with round trips.
 - Keep regression tests for every fixed bug.
-- Make tests deterministic; avoid depending on timing or GUI interaction unless specifically testing those behaviors.
+- Make tests deterministic.
+- Avoid depending on timing or GUI interaction unless specifically testing those behaviors.
+- Run the complete test suite after each implementation milestone.
 
-## 3. Initial acceptance tests
+## 3. Running the tests
 
-### Circuit model
-- Create a circuit.
-- Add INPUT, NAND, and OUTPUT components.
-- Connect compatible ports.
-- Allow one output to drive multiple input ports.
-- Reject an input with multiple drivers.
-- Reject input-to-input and output-to-output connections.
-- Reject invalid or nonexistent endpoints.
-- Preserve stable component and port identities.
+From the `NAND_Factory/` directory:
 
-### NAND simulation
-- Verify the NAND truth table:
-  - 0, 0 -> 1
-  - 0, 1 -> 1
-  - 1, 0 -> 1
-  - 1, 1 -> 0
-- Verify a connected input-to-NAND-to-output circuit.
-
-### Project storage
-- Save and reload a circuit.
-- Verify the reconstructed structure matches.
-- Verify simulation behavior before and after loading is equivalent.
-- Reject unsupported format versions and malformed data with useful errors.
-
-### Packets and dependencies
-- Save a NOT circuit as a packet definition.
-- Instantiate NOT in another circuit using a reference.
-- Verify the instance does not contain a copied internal NOT implementation.
-- Verify exact definition-version references.
-- Verify dependency-height calculation.
-- Detect missing dependencies and circular packet-definition dependencies.
-- Verify feedback connections inside a circuit are not mistaken for packet dependency cycles.
-
-### Stateful behavior (later milestone)
-- Verify separate instances have independent state.
-- Verify latch retention and reset behavior.
-- Verify project reopening resets runtime state by default.
-- Test unresolved or oscillating feedback according to the simulation rules eventually selected.
-
-## 4. Test organization
-
-Introduce a `tests/` directory when implementation begins. Organize tests by responsibility, for example:
-
-```text
-tests/
-├── test_ports.py
-├── test_circuit.py
-├── test_simulation.py
-├── test_project_storage.py
-├── test_packet_definitions.py
-├── test_dependencies.py
-├── test_packet_definitions.py
-├── test_packet_manager.py
-└── test_nested_packet_integration.py
+```bash
+python -m unittest discover -s tests -v
 ```
 
-The exact test framework and naming conventions can be selected when the Python project is initialized.
-
-### Initial core model tests
-
-The starter implementation includes tests for primitive port lookup, packet interface lookup by exact version, duplicate public labels, valid point-to-point wiring, output fan-out, rejection of multiple drivers on one input, invalid connection directions, and allowing internal feedback connections.
-
-## Implemented test coverage
-
-Current automated suite: **31 tests passing**.
-
-- Core circuit validation and port lookup.
-- Packet interface generation, duplicate labels, stable IDs, snapshots, and invalid boundary mappings.
-- Packet registration, exact and latest lookup, sequential versioning, missing dependencies, nested dependency height, circular dependency rejection, and manager snapshot isolation.
-
-Run the full suite with `python -m unittest discover -s tests -v` from the project directory.
-
-Still to add: NAND-based nested packet integration, hierarchical simulation behavior, and persistent JSON storage round-trip/error handling.
-
-### Packet JSON persistence
-
-- One JSON file per packet definition version.
-- Round-trip preservation of circuit structure, components, connections,
-  interfaces, dependencies, and metadata.
-- Dependency-ordered loading, including nested definitions.
-- Recalculation and reporting of incorrect cached dependency heights.
-- Missing dependencies and version gaps remain pending.
-- Malformed files and unsupported format versions are reported individually.
-- Existing definition versions cannot be overwritten.
-
-### Nested packet integration coverage
-
-The nested packet integration tests build actual connected circuits:
-
-- NOT is implemented with one NAND whose two inputs share the same INPUT signal.
-- AND is implemented using a NAND followed by a NOT packet instance.
-- OR is implemented using two NOT packet instances followed by a NAND.
-- A combined packet contains both AND and OR packet instances.
-- Packet interfaces are resolved through exact definition versions.
-- Creating a new NOT version preserves the older version and does not retarget existing dependencies.
-- Dependency heights are checked across three levels of packet composition.
-
-These tests verify circuit structure, packet references, interfaces, and dependency metadata. They do not test hierarchical signal simulation, which remains a separate milestone.
-
-### Packet JSON persistence
-
-- One JSON file per packet definition version.
-- Round-trip preservation of circuit structure, components, connections,
-  interfaces, dependencies, and metadata.
-- Dependency-ordered loading, including nested definitions.
-- Recalculation and reporting of incorrect cached dependency heights.
-- Missing dependencies and version gaps remain pending.
-- Malformed files and unsupported format versions are reported individually.
-- Existing definition versions cannot be overwritten.
+4. Automated test coverage
+4.1 Core model
+Tests should cover:
+- Creating a circuit.
+- Adding INPUT, NAND, and OUTPUT components.
+- Stable component identities.
+- Primitive port lookup.
+- Packet-aware port lookup.
+- Connecting compatible ports.
+- Allowing one output to drive multiple inputs.
+- Rejecting multiple drivers on one input.
+- Rejecting input-to-input connections.
+- Rejecting output-to-output connections.
+- Rejecting invalid or nonexistent endpoints.
+- Preserving stable port identities independently of labels.
+- Allowing structurally valid feedback connections.
+4.2 Component rotation and orientation
+Tests should cover:
+- Default component rotation.
+- Rotation normalization.
+- Rotation by 90-degree increments.
+- Rotating port sides.
+- Opposite-side calculations.
+- Default INPUT boundary orientation.
+- Default OUTPUT boundary orientation.
+- Public interface side derived from boundary component rotation.
+- Component rotation serialization and restoration.
+- Interface side serialization and restoration.
+- Backward-compatible defaults for older stored data.
+4.3 NAND simulation
+Verify the NAND truth table:
+A	B	NAND
+0	0	1
+0	1	1
+1	0	1
+1	1	0
+Also test:
+- Unknown input propagation.
+- INPUT behavior.
+- OUTPUT observation.
+- Connected input-to-NAND-to-output circuits.
+- Topological evaluation.
+- Detection of unsupported combinational loops.
+- Simulation state signal lookup.
+- Component output value tracking.
+4.4 Packet definitions
+Tests should cover:
+- Creating a packet definition from a circuit.
+- Snapshotting the source circuit.
+- Generating a public interface from every INPUT boundary.
+- Generating a public interface from every OUTPUT boundary.
+- Mapping public interface ports to internal boundary ports.
+- Preserving stable boundary-derived port IDs.
+- Preserving public interface labels.
+- Allowing duplicate public labels.
+- Preserving interface orientation.
+- Extracting exact packet dependencies.
+- Rejecting invalid interface mappings.
+- Ensuring source circuit edits do not alter an already-created snapshot.
+4.5 Packet manager
+Tests should cover:
+- Registering a definition.
+- Exact-version lookup.
+- Latest-version lookup.
+- Sequential version creation.
+- Rejecting invalid version sequences.
+- Rejecting missing exact dependencies.
+- Rejecting circular packet dependencies.
+- Calculating dependency height.
+- Validating dependency height.
+- Preserving manager-owned snapshots through deep-copy boundaries.
+4.6 Packet storage
+Tests should cover:
+- Saving one definition version to its own JSON file.
+- Loading a stored definition.
+- Preserving definition ID and version.
+- Preserving component IDs and types.
+- Preserving component positions and rotations.
+- Preserving packet references.
+- Preserving circuit connections.
+- Preserving packet public interface labels and sides.
+- Refusing accidental overwrite of an existing definition version.
+- Atomic save behavior.
+- Loading multiple definitions.
+- Dependency-height-based load ordering.
+- Reporting missing dependencies.
+- Reporting malformed files.
+- Reporting pending definitions.
+- Handling older data with default rotation and orientation values.
+4.7 Hierarchical packet composition
+Integration tests should cover actual connected circuits:
+- NOT implemented with one NAND whose two inputs share the same INPUT signal.
+- AND implemented using a NAND followed by a NOT packet instance.
+- OR implemented using two NOT packet instances followed by a NAND.
+- A combined parent packet containing AND and OR packet instances.
+- Exact dependency references.
+- Dependency heights across nested packet levels.
+- Packet interface lookup through exact definition versions.
+- Preservation of older definition versions when a newer version is registered.
+- Existing dependencies remaining pinned to their original versions.
+4.8 Hierarchical simulation
+Tests should cover:
+- Creating a packet from a NAND-based circuit.
+- Instantiating that packet in another circuit.
+- Resolving the exact referenced definition version.
+- Propagating inputs into the nested circuit.
+- Propagating nested outputs back to the parent.
+- Supporting multiple levels of nested packets.
+- Preserving independent runtime state for separate instances.
+- Detecting missing packet references during evaluation.
+4.9 Project persistence
+When implemented, tests should cover:
+- Saving a circuit.
+- Loading a circuit.
+- Reconstructing component instances.
+- Reconstructing connections.
+- Preserving packet references.
+- Preserving component rotation and presentation properties.
+- Rejecting unsupported format versions.
+- Rejecting malformed data.
+- Verifying simulation behavior before and after loading is equivalent.
+4.10 Stateful behavior
+Future tests should cover:
+- Separate instances having independent state.
+- Latch retention.
+- Reset behavior.
+- Stable-state feedback evaluation.
+- Unresolved or oscillating feedback behavior according to the simulation rules eventually selected.
+- Project reopening resetting runtime state by default.
+- Optional simulation snapshot restoration.
+5. Manual graphical testing
+The graphical interface requires manual verification in addition to automated tests.
+5.1 Component interactions
+Verify:
+- Components can be placed.
+- Components can be selected.
+- Components can be deleted.
+- Deleting a component removes attached wires.
+- Deleting a component does not delete its packet definition.
+5.2 Connections
+Verify:
+- Dragging from an output dot begins a connection.
+- A temporary wire follows the cursor.
+- Releasing on a valid input creates a connection.
+- Releasing on an invalid target does not create a connection.
+- Output-to-output connections are rejected.
+- Input-to-input connections are rejected.
+- Multiple wires cannot drive the same input.
+- One output can drive multiple inputs.
+- Existing wires can be disconnected.
+5.3 Simulation visualization
+Verify:
+- INPUT values update correctly.
+- NAND outputs update correctly.
+- OUTPUT components display the observed value.
+- Active signals are visually distinguishable from inactive signals.
+- Wire visualization updates with simulation changes.
+- Nested packet signals propagate correctly.
+5.4 Packet workflow
+Verify:
+- A circuit can be saved as a packet.
+- The packet is written to the library.
+- The packet is available after application restart.
+- Nested packet references remain exact.
+- Saving a new version does not overwrite an older version.
+- The packet's public interface reflects its INPUT/OUTPUT boundary components.
+- Boundary component rotation affects the public packet interface orientation.
+5.5 Future editor interaction tests
+When implemented, verify:
+- Q and E rotate the selected component in opposite directions.
+- On-canvas rotation controls work.
+- Port positions rotate with their component.
+- Wires remain attached to the correct ports.
+- Custom labels do not alter component identity.
+- Right-click properties open and close correctly.
+- Component geometry adapts to label and port count.
+- Ports distribute evenly on each side.
+- Camera panning and zooming preserve world coordinates.
+- Shift snapping works for placement and movement.
+- Placement preview matches actual component geometry.
+6. Regression testing
+Whenever a bug is fixed:
+1. Reproduce the bug.
+2. Add a test that fails before the fix when practical.
+3. Implement the correction.
+4. Run the focused test.
+5. Run the complete test suite.
+6. Manually verify the affected graphical behavior when applicable.
+7. Milestone acceptance
+A milestone is complete only when:
+- Its agreed behavior is implemented.
+- Relevant automated tests pass.
+- Existing tests continue to pass.
+- Manual graphical verification is completed where applicable.
+- Documentation is updated.
 

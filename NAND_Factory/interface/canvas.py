@@ -1,26 +1,37 @@
+
 """Circuit drawing surface for NAND Factory."""
 
 from __future__ import annotations
 
 import math
 import tkinter as tk
+import tkinter.font as tkfont
 
 from core.circuit import Circuit
 from core.component_registry import get_component_ports
+from core.component_geometry import (
+    DEFAULT_GEOMETRY_SETTINGS,
+    calculate_component_geometry,
+)
 from core.components import Component, ComponentType
-from core.ports import PortDirection, PortReference
+from core.ports import (
+    PortDirection,
+    PortReference,
+    PortSide,
+)
 
 
 class CircuitCanvas(tk.Canvas):
     """Render backend circuit objects on a compact workspace."""
 
-    COMPONENT_WIDTH = 132
-    COMPONENT_HEIGHT = 66
     GRID_SIZE = 24
     INPUT_TRIANGLE_DEPTH = 11
+    INPUT_TRIANGLE_HALF_WIDTH = 6
     OUTPUT_DOT_RADIUS = 4
     PORT_HIT_RADIUS = 10
     WIRE_HIT_TOLERANCE = 7
+
+    GEOMETRY = DEFAULT_GEOMETRY_SETTINGS
 
     COLORS = {
         "background": "#EEEEEC",
@@ -46,11 +57,20 @@ class CircuitCanvas(tk.Canvas):
 
         self.circuit = circuit
         self.packet_library = packet_library
+
         self.active_ports: set[tuple[str, str]] = set()
         self.input_values: dict[str, bool] = {}
         self.output_values: dict[str, int | None] = {}
+
         self.selected_component_id: str | None = None
-        self.temporary_wire: tuple[tuple[float, float], tuple[float, float]] | None = None
+        self.temporary_wire = None
+
+        self.component_font = tkfont.Font(
+            root=self,
+            family="Segoe UI",
+            size=10,
+            weight="bold",
+        )
 
         self.bind("<Configure>", self._on_resize)
         self.redraw()
@@ -66,17 +86,16 @@ class CircuitCanvas(tk.Canvas):
     def set_input_values(self, values: dict[str, bool]) -> None:
         self.input_values = dict(values)
         self.redraw()
-    
+
     def set_output_values(self, values: dict[str, int | None]) -> None:
         self.output_values = dict(values)
         self.redraw()
-        
+
     def set_selected_component(self, component_id: str | None) -> None:
         self.selected_component_id = component_id
         self.redraw()
 
     def set_temporary_wire(self, start, end) -> None:
-        """Display a temporary wire between two canvas coordinates."""
         self.temporary_wire = (start, end)
         self.redraw()
 
@@ -125,42 +144,58 @@ class CircuitCanvas(tk.Canvas):
     def _component_ports(self, component: Component):
         return get_component_ports(component, self.packet_library)
 
-    def _port_positions(self, component: Component):
-        """Map stable port IDs to their positions on component edges."""
-        ports = self._component_ports(component)
+    def _display_label(self, component: Component) -> str:
+        custom_label = component.parameters.get("label")
 
-        inputs = [
-            port for port in ports
-            if port.direction is PortDirection.INPUT
-        ]
-        outputs = [
-            port for port in ports
-            if port.direction is PortDirection.OUTPUT
-        ]
+        if component.type is ComponentType.INPUT:
+            value = int(self.input_values.get(component.id, False))
+            return f"INPUT  {value}"
 
-        left = component.x - self.COMPONENT_WIDTH / 2
-        right = component.x + self.COMPONENT_WIDTH / 2
-        top = component.y - self.COMPONENT_HEIGHT / 2
+        if component.type is ComponentType.OUTPUT:
+            value = self.output_values.get(component.id)
+            value_text = "?" if value is None else str(value)
 
-        usable_height = self.COMPONENT_HEIGHT - 20
-        positions = {}
+            if custom_label:
+                return f"{custom_label}  {value_text}"
 
-        for group, x in ((inputs, left), (outputs, right)):
-            if not group:
-                continue
+            return f"OUTPUT  {value_text}"
 
-            step = usable_height / (len(group) + 1)
+        if custom_label:
+            return str(custom_label)
 
-            for index, port in enumerate(group, start=1):
-                positions[port.id] = (
-                    x,
-                    top + 10 + step * index,
-                )
+        if (
+            component.type is ComponentType.PACKET
+            and component.packet_reference
+        ):
+            return f"PACKET v{component.packet_reference.version}"
 
-        return positions
+        return component.type.value.upper()
+
+    def _component_geometry(self, component: Component):
+        return calculate_component_geometry(
+            label=self._display_label(component),
+            ports=self._component_ports(component),
+            measure_text=self.component_font.measure,
+            rotation=component.rotation,
+            settings=self.GEOMETRY,
+        )
+
+    def _port_positions(self, component: Component, geometry=None):
+        """Map stable port IDs to absolute canvas positions."""
+
+        if geometry is None:
+            geometry = self._component_geometry(component)
+
+        return {
+            port_id: (
+                component.x + offset_x,
+                component.y + offset_y,
+            )
+            for port_id, (offset_x, offset_y)
+            in geometry.port_offsets.items()
+        }
 
     def port_position(self, reference: PortReference):
-        """Return the canvas position of a referenced port."""
         component = self.circuit.components.get(reference.component_id)
 
         if component is None:
@@ -168,18 +203,53 @@ class CircuitCanvas(tk.Canvas):
 
         return self._port_positions(component).get(reference.port_id)
 
+    @staticmethod
+    def _port_side(component: Component, port) -> PortSide:
+        from core.ports import rotate_side
+
+        return rotate_side(port.side, component.rotation)
+
+    def _input_port_hit(self, x, y, px, py, side) -> bool:
+        depth = self.INPUT_TRIANGLE_DEPTH
+        tolerance = self.PORT_HIT_RADIUS
+
+        if side is PortSide.LEFT:
+            return (
+                px - tolerance <= x <= px + depth + tolerance
+                and abs(y - py) <= tolerance
+            )
+
+        if side is PortSide.RIGHT:
+            return (
+                px - depth - tolerance <= x <= px + tolerance
+                and abs(y - py) <= tolerance
+            )
+
+        if side is PortSide.TOP:
+            return (
+                py - tolerance <= y <= py + depth + tolerance
+                and abs(x - px) <= tolerance
+            )
+
+        return (
+            py - depth - tolerance <= y <= py + tolerance
+            and abs(x - px) <= tolerance
+        )
+
     def port_at(self, x: float, y: float):
         """Return (component, port definition) when a port is hit."""
+
         for component in reversed(list(self.circuit.components.values())):
-            positions = self._port_positions(component)
+            geometry = self._component_geometry(component)
+            positions = self._port_positions(component, geometry)
 
             for port in self._component_ports(component):
                 px, py = positions[port.id]
+                side = self._port_side(component, port)
 
                 if port.direction is PortDirection.INPUT:
-                    hit = (
-                        px - 5 <= x <= px + self.INPUT_TRIANGLE_DEPTH + 5
-                        and abs(y - py) <= self.PORT_HIT_RADIUS
+                    hit = self._input_port_hit(
+                        x, y, px, py, side
                     )
                 else:
                     hit = (
@@ -197,7 +267,13 @@ class CircuitCanvas(tk.Canvas):
         sx, sy = start
         ex, ey = end
         middle_x = (sx + ex) / 2
-        return (sx, sy, middle_x, sy, middle_x, ey, ex, ey)
+
+        return (
+            sx, sy,
+            middle_x, sy,
+            middle_x, ey,
+            ex, ey,
+        )
 
     def _draw_connection(
         self,
@@ -250,6 +326,7 @@ class CircuitCanvas(tk.Canvas):
         amount = (
             (px - ax) * dx + (py - ay) * dy
         ) / (dx * dx + dy * dy)
+
         amount = max(0.0, min(1.0, amount))
 
         nearest_x = ax + amount * dx
@@ -259,6 +336,7 @@ class CircuitCanvas(tk.Canvas):
 
     def connection_at(self, x: float, y: float) -> str | None:
         """Return the ID of a wire close to the given canvas position."""
+
         for connection in reversed(list(self.circuit.connections.values())):
             start = self.port_position(connection.source)
             end = self.port_position(connection.target)
@@ -267,6 +345,7 @@ class CircuitCanvas(tk.Canvas):
                 continue
 
             points = self._wire_points(start, end)
+
             segments = (
                 (points[0], points[1], points[2], points[3]),
                 (points[2], points[3], points[4], points[5]),
@@ -274,55 +353,59 @@ class CircuitCanvas(tk.Canvas):
             )
 
             for ax, ay, bx, by in segments:
-                distance = self._distance_to_segment(
+                if self._distance_to_segment(
                     x, y, ax, ay, bx, by
-                )
-                if distance <= self.WIRE_HIT_TOLERANCE:
+                ) <= self.WIRE_HIT_TOLERANCE:
                     return connection.id
 
         return None
 
-    def _display_label(self, component: Component) -> str:
-        custom_label = component.parameters.get("label")
+    def _draw_input_triangle(self, px, py, side, color, tags):
+        depth = self.INPUT_TRIANGLE_DEPTH
+        half = self.INPUT_TRIANGLE_HALF_WIDTH
 
-        if component.type is ComponentType.INPUT:
-            value = int(self.input_values.get(component.id, False))
-            return f"INPUT  {value}"
+        if side is PortSide.LEFT:
+            points = (
+                px, py - half,
+                px, py + half,
+                px + depth, py,
+            )
+        elif side is PortSide.RIGHT:
+            points = (
+                px, py - half,
+                px, py + half,
+                px - depth, py,
+            )
+        elif side is PortSide.TOP:
+            points = (
+                px - half, py,
+                px + half, py,
+                px, py + depth,
+            )
+        else:
+            points = (
+                px - half, py,
+                px + half, py,
+                px, py - depth,
+            )
 
-        if component.type is ComponentType.OUTPUT:
-            value = self.output_values.get(component.id)
+        self.create_polygon(
+            *points,
+            fill=color,
+            outline=color,
+            tags=tags,
+        )
 
-            if value is None:
-                value_text = "?"
-            else:
-                value_text = str(value)
-
-            if custom_label:
-                return f"{custom_label}  {value_text}"
-
-            return f"OUTPUT  {value_text}"
-
-        if custom_label:
-            return str(custom_label)
-
-        if (
-            component.type is ComponentType.PACKET
-            and component.packet_reference
-        ):
-            return f"PACKET v{component.packet_reference.version}"
-
-        return component.type.value.upper()
-    
     def _draw_component(self, component: Component) -> None:
-        x, y = component.x, component.y
+        geometry = self._component_geometry(component)
 
-        half_w = self.COMPONENT_WIDTH / 2
-        half_h = self.COMPONENT_HEIGHT / 2
+        half_w = geometry.width / 2
+        half_h = geometry.height / 2
 
-        left = x - half_w
-        right = x + half_w
-        top = y - half_h
-        bottom = y + half_h
+        left = component.x - half_w
+        right = component.x + half_w
+        top = component.y - half_h
+        bottom = component.y + half_h
 
         tag = f"component:{component.id}"
         selected = component.id == self.selected_component_id
@@ -341,18 +424,27 @@ class CircuitCanvas(tk.Canvas):
             tags=("component", tag),
         )
 
+        label_text = "\n".join(geometry.label_lines)
+
         self.create_text(
-            x, y,
-            text=self._display_label(component),
+            component.x,
+            component.y,
+            text=label_text,
+            width=max(
+                1,
+                geometry.width - self.GEOMETRY.horizontal_padding * 2,
+            ),
+            justify=tk.CENTER,
             fill=self.COLORS["text"],
-            font=("Segoe UI", 10, "bold"),
+            font=self.component_font,
             tags=("component", tag),
         )
 
-        positions = self._port_positions(component)
+        positions = self._port_positions(component, geometry)
 
         for port in self._component_ports(component):
             px, py = positions[port.id]
+            side = self._port_side(component, port)
 
             active = (
                 (component.id, port.id) in self.active_ports
@@ -370,17 +462,11 @@ class CircuitCanvas(tk.Canvas):
             )
 
             port_tag = f"port:{component.id}:{port.id}"
+            tags = ("port", port_tag, tag)
 
             if port.direction is PortDirection.INPUT:
-                depth = self.INPUT_TRIANGLE_DEPTH
-
-                self.create_polygon(
-                    px, py - 6,
-                    px, py + 6,
-                    px + depth, py,
-                    fill=color,
-                    outline=color,
-                    tags=("port", port_tag, tag),
+                self._draw_input_triangle(
+                    px, py, side, color, tags
                 )
             else:
                 radius = self.OUTPUT_DOT_RADIUS
@@ -392,11 +478,12 @@ class CircuitCanvas(tk.Canvas):
                     py + radius,
                     fill=color,
                     outline=color,
-                    tags=("port", port_tag, tag),
+                    tags=tags,
                 )
 
     def component_at(self, x: float, y: float) -> Component | None:
         """Find the topmost component under a canvas coordinate."""
+
         overlapping = self.find_overlapping(x, y, x, y)
 
         for item in reversed(overlapping):
