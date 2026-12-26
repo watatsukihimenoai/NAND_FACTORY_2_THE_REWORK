@@ -101,3 +101,9 @@ python -m unittest discover -s tests -v
 
 
 
+- Packet management is implemented.
+- JSON persistence is implemented and tested.
+- Packet definitions are stored individually by version.
+- Dependency ordering and pending definitions are supported.
+- The next milestone is the minimal Tkinter graphical interface.
+

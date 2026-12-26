@@ -94,6 +94,17 @@ Run the full suite with `python -m unittest discover -s tests -v` from the proje
 
 Still to add: NAND-based nested packet integration, hierarchical simulation behavior, and persistent JSON storage round-trip/error handling.
 
+### Packet JSON persistence
+
+- One JSON file per packet definition version.
+- Round-trip preservation of circuit structure, components, connections,
+  interfaces, dependencies, and metadata.
+- Dependency-ordered loading, including nested definitions.
+- Recalculation and reporting of incorrect cached dependency heights.
+- Missing dependencies and version gaps remain pending.
+- Malformed files and unsupported format versions are reported individually.
+- Existing definition versions cannot be overwritten.
+
 ### Nested packet integration coverage
 
 The nested packet integration tests build actual connected circuits:
@@ -107,3 +118,15 @@ The nested packet integration tests build actual connected circuits:
 - Dependency heights are checked across three levels of packet composition.
 
 These tests verify circuit structure, packet references, interfaces, and dependency metadata. They do not test hierarchical signal simulation, which remains a separate milestone.
+
+### Packet JSON persistence
+
+- One JSON file per packet definition version.
+- Round-trip preservation of circuit structure, components, connections,
+  interfaces, dependencies, and metadata.
+- Dependency-ordered loading, including nested definitions.
+- Recalculation and reporting of incorrect cached dependency heights.
+- Missing dependencies and version gaps remain pending.
+- Malformed files and unsupported format versions are reported individually.
+- Existing definition versions cannot be overwritten.
+

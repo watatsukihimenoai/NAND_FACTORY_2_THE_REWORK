@@ -1,3 +1,9 @@
+## 2026-12-25 - Json persistance
+- JSON persistence for versioned packet definitions.
+- Dependency-aware library loading.
+- Atomic packet file writes and overwrite protection.
+- Diagnostics for malformed files, missing dependencies, and version gaps.
+- Automated persistence and loading tests.
 
 ## 2026-12-25 — Nested packet composition tests
 

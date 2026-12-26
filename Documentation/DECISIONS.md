@@ -100,3 +100,9 @@ Renaming a packet's public interface port creates a new packet definition versio
 - **Decision:** Implement packet registration, exact-version lookup, sequential version creation, dependency validation, cycle rejection, and dependency-height calculation in an in-memory `PacketManager` before adding disk persistence.
 - **Context:** Nested packet composition and dependency behavior should be verified before choosing and implementing the final storage workflow.
 - **Consequences:** The manager is the library lifecycle authority; storage will serialize and restore its definitions later. The user's preferred persistent layout is one JSON file per packet definition/version, not one monolithic definitions file.
+
+
+- One JSON file per packet version, all in the same directory.
+- Published packet versions are immutable.
+- Dependency height is persisted for convenience but is not authoritative.
+- A malformed packet file must not prevent other valid packets from loading.

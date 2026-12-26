@@ -55,7 +55,12 @@ This roadmap tracks deliverables, not just ideas. Mark an item completed only wh
 - [x] Implement in-memory library registration, exact-version lookup, latest-version lookup, and sequential version creation.
 - [x] Validate exact dependencies, reject circular packet dependencies, and calculate dependency height.
 - [x] Test a NOT packet built from NAND and used in another circuit through hierarchical simulation.
-
+- [x] Save packet definitions as individual JSON files.
+- [x] Load definitions and resolve dependencies in dependency order.
+- [x] Recalculate and verify cached dependency heights.
+- [x] Report malformed files without blocking valid definitions.
+- [x] Preserve unresolved definitions as pending.
+- [x] Test JSON round trips and overwrite protection.
 **Exit criteria:** A packet can be reused hierarchically through a definition reference.
 
 ## Phase 5 — Library and dependencies

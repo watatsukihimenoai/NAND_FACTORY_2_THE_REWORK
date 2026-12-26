@@ -244,3 +244,12 @@ height increases correctly through nested composition.
 
 This is structural verification only; it does not imply that hierarchical
 simulation or signal propagation through nested packet instances exists.
+
+
+- Packet definitions are stored in saves/library/definitions/.
+- Each packet version has its own JSON file (not.v1.json, and.v1.json, etc.).
+- Dependencies reference exact packet IDs and versions.
+- Dependency height is stored as cached metadata and recalculated during loading.
+- Definitions are loaded in dependency order.
+- Missing dependencies remain pending rather than crashing the library loader.
+- Saving uses atomic writes and refuses to overwrite existing versions.
