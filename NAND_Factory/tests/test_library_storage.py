@@ -261,6 +261,44 @@ class LibraryStorageTests(unittest.TestCase):
             "Version gap",
             report.pending[PacketReference("not", 2)],
         )
+    
+    def test_category_survives_storage_round_trip(self):
+        definition = replace(
+            self.make_packet("not"),
+            category="Logic Gates",
+        )
+
+        self.storage.save_definition(definition)
+
+        report = self.storage.load_library()
+
+        restored = report.manager.get_definition(
+            PacketReference("not", 1)
+        )
+
+        self.assertEqual(restored.category, "Logic Gates")
+        self.assertEqual(report.errors, [])
+
+    def test_old_packet_without_category_defaults_to_uncategorized(self):
+        definition = self.make_packet("not")
+        path = self.storage.save_definition(definition)
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["definition"].pop("category", None)
+
+        path.write_text(
+            json.dumps(data),
+            encoding="utf-8",
+        )
+
+        report = self.storage.load_library()
+
+        restored = report.manager.get_definition(
+            PacketReference("not", 1)
+        )
+
+        self.assertEqual(restored.category, "Uncategorized")
+        self.assertEqual(report.errors, [])
 
 def test_nested_packet_is_saved_as_exact_reference(self):
     self.make_packet("not")

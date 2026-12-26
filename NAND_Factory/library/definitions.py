@@ -11,6 +11,8 @@ from core.component_registry import PacketDefinitionResolver
 from core.ports import PortDefinition, PortDirection, PortReference
 from core.validation import validate_circuit
 
+from .categories import normalize_category
+
 if TYPE_CHECKING:
     from core.circuit import Circuit
 
@@ -50,6 +52,8 @@ class PacketDefinition:
     circuit: "Circuit"
     interface: tuple[PacketInterfacePort, ...]
     description: str = ""
+    category: str = "Uncategorized"
+    dependencies: tuple[PacketReference, ...] = ()
     dependencies: tuple[PacketReference, ...] = ()
     dependency_height: int = 1
 
@@ -62,6 +66,11 @@ class PacketDefinition:
             raise ValueError("Packet dependency height must be at least 1.")
         if not self.name:
             raise ValueError("Packet name cannot be empty.")
+        object.__setattr__(
+            self,
+            "category",
+            normalize_category(self.category),
+        )        
 
 
 def _boundary_label(component, default: str) -> str:
@@ -211,6 +220,7 @@ def create_packet_definition(
     version: int,
     name: str,
     description: str = "",
+    category: str = "Uncategorized",
     packet_library: PacketDefinitionResolver | None = None,
 ) -> PacketDefinition:
     """Create a validated packet snapshot from a workspace circuit.
@@ -243,6 +253,7 @@ def create_packet_definition(
         version=version,
         name=name,
         description=description,
+        category=category,
         circuit=circuit_snapshot,
         interface=build_packet_interface(circuit_snapshot),
         dependencies=dependencies,

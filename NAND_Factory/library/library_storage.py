@@ -35,6 +35,7 @@ from .packet_manager import (
     PacketVersionError,
 )
 
+from .categories import UNCATEGORIZED_CATEGORY
 
 FORMAT_VERSION = 1
 _FILENAME_PATTERN = re.compile(r"^(?P<id>.+)\.v(?P<version>[1-9][0-9]*)\.json$")
@@ -277,6 +278,7 @@ def packet_definition_to_dict(definition: PacketDefinition) -> dict:
             "version": definition.version,
             "name": definition.name,
             "description": definition.description,
+            "category": definition.category,
             "dependency_height": definition.dependency_height,
             "dependencies": [
                 _packet_reference_to_json(reference)
@@ -365,6 +367,7 @@ def packet_definition_from_dict(value: Any) -> PacketDefinition:
             version=_require_int(data.get("version"), "Definition version"),
             name=_require_string(data.get("name"), "Definition name"),
             description=data.get("description", ""),
+            category=data.get("category", UNCATEGORIZED_CATEGORY),
             dependency_height=_require_int(
                 data.get("dependency_height"), "Dependency height"
             ),

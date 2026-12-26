@@ -14,6 +14,7 @@ from core.simulation import SimulationEngine, SimulationError
 from interface.canvas import CircuitCanvas
 from interface.interactions import EditorInteractions
 from interface.toolbar import ComponentToolbar
+from interface.packet_browser import PacketBrowser
 
 import re
 from pathlib import Path
@@ -49,7 +50,8 @@ class NandFactoryApp(tk.Tk):
         load_report = self.library_storage.load_library()
         self.packet_manager = load_report.manager
         self.library_load_report = load_report
-
+        self.selected_packet_definition = None
+        self.packet_browser = None
         self.circuit = self._build_demo_circuit()
     
         self.simulation_engine = SimulationEngine()
@@ -245,18 +247,49 @@ class NandFactoryApp(tk.Tk):
     def _on_tool_selected(self, tool: str | None) -> None:
         if hasattr(self, "interactions"):
             self.interactions.set_tool(tool)
-
+        if tool != "packet":
+            self.selected_packet_definition = None
         if not hasattr(self, "status_label"):
             return
-
         if tool is None:
             message = "Select tool"
         elif tool == "packet":
-            message = "Choose a packet component to place"
+            message = "Choose a packet from the library"
+            self._open_packet_browser()
         else:
             message = f"Click the workspace to place {tool.upper()}"
-
         self.status_label.configure(text=message)
+
+    def _open_packet_browser(self) -> None:
+        """Open the category-based packet browser."""
+        if (
+            self.packet_browser is not None
+            and self.packet_browser.winfo_exists()
+        ):
+            self.packet_browser.lift()
+            return
+
+        definitions = self.packet_manager.all_latest()
+
+        self.packet_browser = PacketBrowser(
+            self.toolbar,
+            definitions,
+            self._select_packet_for_placement,
+        )
+
+    def _select_packet_for_placement(self, definition) -> None:
+        """Keep the selected packet active for repeated placement."""
+        self.selected_packet_definition = definition
+
+        self.interactions.set_tool("packet")
+
+        self.status_label.configure(
+            text=(
+                f"Placing {definition.name} v{definition.version} "
+                "| Click the workspace to add instances "
+                "| Select another tool to exit"
+            )
+        )
 
     def _next_component_id(self, prefix: str) -> str:
         index = 1
@@ -294,6 +327,18 @@ class NandFactoryApp(tk.Tk):
 
         if description is None:
             description = ""
+            
+        category = simpledialog.askstring(
+            "Packet Category",
+            "Category:",
+            initialvalue="Uncategorized",
+            parent=self,
+        )
+
+        if category is None:
+            return
+
+        category = category.strip() or "Uncategorized"
 
         # Generate a stable filename-safe identity from the packet name.
         definition_id = re.sub(
@@ -324,6 +369,7 @@ class NandFactoryApp(tk.Tk):
                 version=next_version,
                 name=name,
                 description=description,
+                category=category,
                 packet_library=self.packet_manager,
             )
 
@@ -361,7 +407,15 @@ class NandFactoryApp(tk.Tk):
         }
 
         if tool == "packet":
-            self._place_latest_packet(x, y)
+            definition = self.selected_packet_definition
+
+            if definition is None:
+                self.status_label.configure(
+                    text="Choose a packet from the PACKETS browser first"
+                )
+                return
+
+            self._add_packet(definition, x, y)
             return
 
         component_type = type_by_tool.get(tool)
@@ -385,32 +439,6 @@ class NandFactoryApp(tk.Tk):
 
         self.status_label.configure(
             text=f"Placed {component_type.value.upper()}"
-        )
-
-    def _place_latest_packet(self, x: float, y: float) -> None:
-        definitions = self.packet_manager.all_latest()
-
-        if not definitions:
-            self.status_label.configure(
-                text="No packets are loaded in the packet library yet"
-            )
-            return
-
-        menu = tk.Menu(self, tearoff=False)
-
-        for definition in definitions:
-            menu.add_command(
-                label=f"{definition.name} (v{definition.version})",
-                command=lambda selected=definition: self._add_packet(
-                    selected,
-                    x,
-                    y,
-                ),
-            )
-
-        menu.tk_popup(
-            self.winfo_pointerx(),
-            self.winfo_pointery(),
         )
 
     def _add_packet(self, definition, x: float, y: float) -> None:
