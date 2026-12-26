@@ -1,0 +1,646 @@
+{
+  "format_version": 1,
+  "definition": {
+    "id": "4b_full_adder",
+    "version": 1,
+    "name": "4B Full ADDER",
+    "description": "4 Bits",
+    "category": "Uncategorized",
+    "dependency_height": 3,
+    "dependencies": [
+      {
+        "definition_id": "full_adder",
+        "version": 1
+      },
+      {
+        "definition_id": "xor",
+        "version": 1
+      }
+    ],
+    "interface": [
+      {
+        "definition": {
+          "id": "boundary:input_1",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_1",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_2",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_2",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_3",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_3",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_4",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_4",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_5",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_5",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_6",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_6",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_7",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_7",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_8",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_8",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_9",
+          "label": "INPUT",
+          "direction": "input"
+        },
+        "boundary": {
+          "component_id": "input_9",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_1",
+          "label": "OUTPUT",
+          "direction": "output"
+        },
+        "boundary": {
+          "component_id": "output_1",
+          "port_id": "IN"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_2",
+          "label": "OUTPUT",
+          "direction": "output"
+        },
+        "boundary": {
+          "component_id": "output_2",
+          "port_id": "IN"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_3",
+          "label": "OUTPUT",
+          "direction": "output"
+        },
+        "boundary": {
+          "component_id": "output_3",
+          "port_id": "IN"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_4",
+          "label": "OUTPUT",
+          "direction": "output"
+        },
+        "boundary": {
+          "component_id": "output_4",
+          "port_id": "IN"
+        }
+      }
+    ],
+    "circuit": {
+      "id": "demo_circuit",
+      "name": "NAND Demo",
+      "components": [
+        {
+          "id": "packet_1",
+          "type": "packet",
+          "x": 624,
+          "y": 426,
+          "packet_reference": {
+            "definition_id": "full_adder",
+            "version": 1
+          },
+          "parameters": {
+            "label": "Full ADDER"
+          }
+        },
+        {
+          "id": "packet_2",
+          "type": "packet",
+          "x": 625,
+          "y": 329,
+          "packet_reference": {
+            "definition_id": "full_adder",
+            "version": 1
+          },
+          "parameters": {
+            "label": "Full ADDER"
+          }
+        },
+        {
+          "id": "packet_3",
+          "type": "packet",
+          "x": 628,
+          "y": 234,
+          "packet_reference": {
+            "definition_id": "full_adder",
+            "version": 1
+          },
+          "parameters": {
+            "label": "Full ADDER"
+          }
+        },
+        {
+          "id": "packet_4",
+          "type": "packet",
+          "x": 632,
+          "y": 141,
+          "packet_reference": {
+            "definition_id": "full_adder",
+            "version": 1
+          },
+          "parameters": {
+            "label": "Full ADDER"
+          }
+        },
+        {
+          "id": "input_1",
+          "type": "input",
+          "x": 113,
+          "y": 32,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_2",
+          "type": "input",
+          "x": 113,
+          "y": 99,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_3",
+          "type": "input",
+          "x": 111,
+          "y": 166,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_4",
+          "type": "input",
+          "x": 111,
+          "y": 233,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_5",
+          "type": "input",
+          "x": 111,
+          "y": 310,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_6",
+          "type": "input",
+          "x": 114,
+          "y": 377,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_7",
+          "type": "input",
+          "x": 111,
+          "y": 443,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_8",
+          "type": "input",
+          "x": 113,
+          "y": 511,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_9",
+          "type": "input",
+          "x": 381,
+          "y": 565,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "packet_5",
+          "type": "packet",
+          "x": 422,
+          "y": 161,
+          "packet_reference": {
+            "definition_id": "xor",
+            "version": 1
+          },
+          "parameters": {
+            "label": "XOR"
+          }
+        },
+        {
+          "id": "packet_6",
+          "type": "packet",
+          "x": 421,
+          "y": 243,
+          "packet_reference": {
+            "definition_id": "xor",
+            "version": 1
+          },
+          "parameters": {
+            "label": "XOR"
+          }
+        },
+        {
+          "id": "packet_8",
+          "type": "packet",
+          "x": 424,
+          "y": 430,
+          "packet_reference": {
+            "definition_id": "xor",
+            "version": 1
+          },
+          "parameters": {
+            "label": "XOR"
+          }
+        },
+        {
+          "id": "packet_7",
+          "type": "packet",
+          "x": 420,
+          "y": 339,
+          "packet_reference": {
+            "definition_id": "xor",
+            "version": 1
+          },
+          "parameters": {
+            "label": "XOR"
+          }
+        },
+        {
+          "id": "output_1",
+          "type": "output",
+          "x": 900,
+          "y": 91,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "output_2",
+          "type": "output",
+          "x": 900,
+          "y": 163,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "output_3",
+          "type": "output",
+          "x": 902,
+          "y": 236,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "output_4",
+          "type": "output",
+          "x": 902,
+          "y": 322,
+          "packet_reference": null,
+          "parameters": {}
+        }
+      ],
+      "connections": [
+        {
+          "id": "connection_1",
+          "source": {
+            "component_id": "packet_5",
+            "port_id": "boundary:output_result"
+          },
+          "target": {
+            "component_id": "packet_4",
+            "port_id": "boundary:input_2"
+          }
+        },
+        {
+          "id": "connection_2",
+          "source": {
+            "component_id": "packet_6",
+            "port_id": "boundary:output_result"
+          },
+          "target": {
+            "component_id": "packet_3",
+            "port_id": "boundary:input_2"
+          }
+        },
+        {
+          "id": "connection_3",
+          "source": {
+            "component_id": "packet_7",
+            "port_id": "boundary:output_result"
+          },
+          "target": {
+            "component_id": "packet_2",
+            "port_id": "boundary:input_2"
+          }
+        },
+        {
+          "id": "connection_4",
+          "source": {
+            "component_id": "packet_8",
+            "port_id": "boundary:output_result"
+          },
+          "target": {
+            "component_id": "packet_1",
+            "port_id": "boundary:input_2"
+          }
+        },
+        {
+          "id": "connection_5",
+          "source": {
+            "component_id": "input_8",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_8",
+            "port_id": "boundary:input_a"
+          }
+        },
+        {
+          "id": "connection_6",
+          "source": {
+            "component_id": "input_7",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_7",
+            "port_id": "boundary:input_a"
+          }
+        },
+        {
+          "id": "connection_7",
+          "source": {
+            "component_id": "input_6",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_6",
+            "port_id": "boundary:input_a"
+          }
+        },
+        {
+          "id": "connection_8",
+          "source": {
+            "component_id": "input_5",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_5",
+            "port_id": "boundary:input_a"
+          }
+        },
+        {
+          "id": "connection_9",
+          "source": {
+            "component_id": "input_9",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_8",
+            "port_id": "boundary:input_b"
+          }
+        },
+        {
+          "id": "connection_10",
+          "source": {
+            "component_id": "input_9",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_7",
+            "port_id": "boundary:input_b"
+          }
+        },
+        {
+          "id": "connection_11",
+          "source": {
+            "component_id": "input_9",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_6",
+            "port_id": "boundary:input_b"
+          }
+        },
+        {
+          "id": "connection_12",
+          "source": {
+            "component_id": "input_9",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_5",
+            "port_id": "boundary:input_b"
+          }
+        },
+        {
+          "id": "connection_13",
+          "source": {
+            "component_id": "input_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_4",
+            "port_id": "boundary:input_1"
+          }
+        },
+        {
+          "id": "connection_14",
+          "source": {
+            "component_id": "input_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_3",
+            "port_id": "boundary:input_1"
+          }
+        },
+        {
+          "id": "connection_15",
+          "source": {
+            "component_id": "input_3",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_2",
+            "port_id": "boundary:input_1"
+          }
+        },
+        {
+          "id": "connection_16",
+          "source": {
+            "component_id": "input_4",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_1",
+            "port_id": "boundary:input_1"
+          }
+        },
+        {
+          "id": "connection_17",
+          "source": {
+            "component_id": "packet_4",
+            "port_id": "boundary:output_1"
+          },
+          "target": {
+            "component_id": "output_1",
+            "port_id": "IN"
+          }
+        },
+        {
+          "id": "connection_18",
+          "source": {
+            "component_id": "packet_3",
+            "port_id": "boundary:output_1"
+          },
+          "target": {
+            "component_id": "output_2",
+            "port_id": "IN"
+          }
+        },
+        {
+          "id": "connection_19",
+          "source": {
+            "component_id": "packet_2",
+            "port_id": "boundary:output_1"
+          },
+          "target": {
+            "component_id": "output_3",
+            "port_id": "IN"
+          }
+        },
+        {
+          "id": "connection_20",
+          "source": {
+            "component_id": "packet_1",
+            "port_id": "boundary:output_1"
+          },
+          "target": {
+            "component_id": "output_4",
+            "port_id": "IN"
+          }
+        },
+        {
+          "id": "connection_21",
+          "source": {
+            "component_id": "input_9",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "packet_1",
+            "port_id": "boundary:input_3"
+          }
+        },
+        {
+          "id": "connection_22",
+          "source": {
+            "component_id": "packet_1",
+            "port_id": "boundary:output_2"
+          },
+          "target": {
+            "component_id": "packet_2",
+            "port_id": "boundary:input_3"
+          }
+        },
+        {
+          "id": "connection_23",
+          "source": {
+            "component_id": "packet_2",
+            "port_id": "boundary:output_2"
+          },
+          "target": {
+            "component_id": "packet_3",
+            "port_id": "boundary:input_3"
+          }
+        },
+        {
+          "id": "connection_24",
+          "source": {
+            "component_id": "packet_3",
+            "port_id": "boundary:output_2"
+          },
+          "target": {
+            "component_id": "packet_4",
+            "port_id": "boundary:input_3"
+          }
+        }
+      ]
+    }
+  }
+}
