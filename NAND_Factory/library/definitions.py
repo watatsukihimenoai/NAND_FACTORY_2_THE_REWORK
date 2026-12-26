@@ -13,6 +13,15 @@ from core.validation import validate_circuit
 
 from .categories import normalize_category
 
+from core.ports import (
+    PortDefinition,
+    PortDirection,
+    PortReference,
+    PortSide,
+    rotate_side,
+    opposite_side,
+)
+
 if TYPE_CHECKING:
     from core.circuit import Circuit
 
@@ -83,34 +92,63 @@ def _boundary_label(component, default: str) -> str:
 
 
 def build_packet_interface(circuit: "Circuit") -> tuple[PacketInterfacePort, ...]:
-    """Expose every INPUT/OUTPUT boundary component as a public packet port.
+    """Build the immutable public interface from boundary components.
 
-    Circuit component insertion order is preserved. Public IDs derive from
-    stable boundary component IDs, so changing a label does not change a port
-    identity. INPUT's internal OUT maps to a public INPUT; OUTPUT's internal
-    IN maps to a public OUTPUT.
+    Boundary component rotation determines the exposed packet port side.
+
+    An INPUT component's internal output faces right by default, so its
+    corresponding public packet input faces left.
+
+    An OUTPUT component's internal input faces left by default, so its
+    corresponding public packet output faces right.
+
+    Rotating a boundary component rotates its internal port. The public
+    packet port is placed on the opposite edge.
     """
     interface: list[PacketInterfacePort] = []
+
     for component in circuit.components.values():
         if component.type is ComponentType.INPUT:
+            internal_side = rotate_side(
+                PortSide.RIGHT,
+                component.rotation,
+            )
+            public_side = opposite_side(internal_side)
+
             definition = PortDefinition(
                 id=f"boundary:{component.id}",
                 label=_boundary_label(component, "INPUT"),
                 direction=PortDirection.INPUT,
+                side=public_side,
             )
             boundary = PortReference(component.id, "OUT")
+
         elif component.type is ComponentType.OUTPUT:
+            internal_side = rotate_side(
+                PortSide.LEFT,
+                component.rotation,
+            )
+            public_side = opposite_side(internal_side)
+
             definition = PortDefinition(
                 id=f"boundary:{component.id}",
                 label=_boundary_label(component, "OUTPUT"),
                 direction=PortDirection.OUTPUT,
+                side=public_side,
             )
             boundary = PortReference(component.id, "IN")
+
         else:
             continue
-        interface.append(PacketInterfacePort(definition, boundary))
-    return tuple(interface)
 
+        interface.append(
+            PacketInterfacePort(
+                definition=definition,
+                boundary=boundary,
+            )
+        )
+
+    return tuple(interface)
 
 def extract_packet_dependencies(circuit: "Circuit") -> tuple[PacketReference, ...]:
     """Return unique exact packet references used by a circuit, in encounter order."""
@@ -254,6 +292,7 @@ def create_packet_definition(
         description=description,
         circuit=circuit_snapshot,
         interface=build_packet_interface(circuit_snapshot),
+        category=category,
         dependencies=dependencies,
         dependency_height=dependency_height,
     )

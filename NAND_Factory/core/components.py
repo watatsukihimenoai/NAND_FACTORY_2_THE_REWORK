@@ -35,11 +35,22 @@ class Component:
     y: float
     packet_reference: PacketReference | None = None
     parameters: dict = field(default_factory=dict)
+    rotation: int = 0
 
     def __post_init__(self) -> None:
         if not self.id:
             raise ValueError("Component ID cannot be empty.")
+
         if self.type is ComponentType.PACKET and self.packet_reference is None:
             raise ValueError("Packet components require a packet reference.")
+
         if self.type is not ComponentType.PACKET and self.packet_reference is not None:
             raise ValueError("Only packet components may have a packet reference.")
+
+        if isinstance(self.rotation, bool) or not isinstance(self.rotation, int):
+            raise ValueError("Component rotation must be an integer.")
+
+        if self.rotation % 90 != 0:
+            raise ValueError("Component rotation must be a multiple of 90 degrees.")
+
+        self.rotation %= 360

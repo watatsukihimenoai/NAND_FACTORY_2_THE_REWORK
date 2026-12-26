@@ -35,6 +35,13 @@ from .packet_manager import (
     PacketVersionError,
 )
 
+from core.ports import (
+    PortDefinition,
+    PortDirection,
+    PortReference,
+    PortSide,
+)
+
 from .categories import UNCATEGORIZED_CATEGORY
 
 FORMAT_VERSION = 1
@@ -161,6 +168,7 @@ def _component_to_json(component: Component) -> dict:
         "type": component.type.value,
         "x": component.x,
         "y": component.y,
+        "rotation": component.rotation,
         "packet_reference": (
             _packet_reference_to_json(component.packet_reference)
             if component.packet_reference is not None
@@ -193,7 +201,8 @@ def _component_from_json(value: Any) -> Component:
             y=_require_number(data.get("y"), "Component y position"),
             packet_reference=packet_reference,
             parameters=parameters,
-        )
+            rotation=data.get("rotation", 0),
+)
     except (TypeError, ValueError) as exc:
         raise PacketFileError(f"Invalid component: {exc}") from exc
 
@@ -224,17 +233,28 @@ def _interface_port_to_json(entry: PacketInterfacePort) -> dict:
             "id": entry.definition.id,
             "label": entry.definition.label,
             "direction": entry.definition.direction.value,
+            "side": entry.definition.side.value,
         },
         "boundary": _port_reference_to_json(entry.boundary),
     }
-
 
 def _interface_port_from_json(value: Any) -> PacketInterfacePort:
     data = _require_dict(value, "Interface entry")
     definition_data = _require_dict(
         data.get("definition"), "Interface port definition"
     )
+
     try:
+        direction = PortDirection(
+            _require_string(
+                definition_data.get("direction"),
+                "Interface port direction",
+            )
+        )
+
+        side_value = definition_data.get("side")
+        side = PortSide(side_value) if side_value is not None else None
+
         port_definition = PortDefinition(
             id=_require_string(
                 definition_data.get("id"), "Interface port ID"
@@ -242,20 +262,19 @@ def _interface_port_from_json(value: Any) -> PacketInterfacePort:
             label=_require_string(
                 definition_data.get("label"), "Interface port label"
             ),
-            direction=PortDirection(
-                _require_string(
-                    definition_data.get("direction"),
-                    "Interface port direction",
-                )
-            ),
+            direction=direction,
+            side=side,
         )
+
         return PacketInterfacePort(
             definition=port_definition,
             boundary=_port_reference_from_json(data.get("boundary")),
         )
-    except (TypeError, ValueError) as exc:
-        raise PacketFileError(f"Invalid interface entry: {exc}") from exc
 
+    except (TypeError, ValueError) as exc:
+        raise PacketFileError(
+            f"Invalid interface entry: {exc}"
+        ) from exc
 
 def packet_definition_to_dict(definition: PacketDefinition) -> dict:
     """Convert one packet definition into its versioned JSON representation."""
