@@ -1,0 +1,221 @@
+{
+  "format_version": 1,
+  "definition": {
+    "id": "test_dual_n_and",
+    "version": 1,
+    "name": "Test Dual N/AND",
+    "description": "",
+    "category": "Test",
+    "dependency_height": 1,
+    "dependencies": [],
+    "interface": [
+      {
+        "definition": {
+          "id": "boundary:input_1",
+          "label": "INPUT",
+          "direction": "input",
+          "side": "left"
+        },
+        "boundary": {
+          "component_id": "input_1",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:input_2",
+          "label": "INPUT",
+          "direction": "input",
+          "side": "top"
+        },
+        "boundary": {
+          "component_id": "input_2",
+          "port_id": "OUT"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_1",
+          "label": "OUTPUT",
+          "direction": "output",
+          "side": "right"
+        },
+        "boundary": {
+          "component_id": "output_1",
+          "port_id": "IN"
+        }
+      },
+      {
+        "definition": {
+          "id": "boundary:output_2",
+          "label": "OUTPUT",
+          "direction": "output",
+          "side": "bottom"
+        },
+        "boundary": {
+          "component_id": "output_2",
+          "port_id": "IN"
+        }
+      }
+    ],
+    "circuit": {
+      "id": "demo_circuit",
+      "name": "NAND Demo",
+      "components": [
+        {
+          "id": "input_1",
+          "type": "input",
+          "x": 268,
+          "y": 279,
+          "rotation": 0,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "input_2",
+          "type": "input",
+          "x": 409,
+          "y": 89,
+          "rotation": 90,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "output_1",
+          "type": "output",
+          "x": 874,
+          "y": 315,
+          "rotation": 0,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "output_2",
+          "type": "output",
+          "x": 459,
+          "y": 548,
+          "rotation": 90,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "nand_1",
+          "type": "nand",
+          "x": 553,
+          "y": 258,
+          "rotation": 0,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "nand_2",
+          "type": "nand",
+          "x": 461,
+          "y": 333,
+          "rotation": 90,
+          "packet_reference": null,
+          "parameters": {}
+        },
+        {
+          "id": "nand_3",
+          "type": "nand",
+          "x": 459,
+          "y": 449,
+          "rotation": 90,
+          "packet_reference": null,
+          "parameters": {}
+        }
+      ],
+      "connections": [
+        {
+          "id": "connection_1",
+          "source": {
+            "component_id": "input_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_1",
+            "port_id": "A"
+          }
+        },
+        {
+          "id": "connection_2",
+          "source": {
+            "component_id": "input_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_2",
+            "port_id": "A"
+          }
+        },
+        {
+          "id": "connection_3",
+          "source": {
+            "component_id": "input_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_1",
+            "port_id": "B"
+          }
+        },
+        {
+          "id": "connection_4",
+          "source": {
+            "component_id": "input_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_2",
+            "port_id": "B"
+          }
+        },
+        {
+          "id": "connection_5",
+          "source": {
+            "component_id": "nand_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_3",
+            "port_id": "A"
+          }
+        },
+        {
+          "id": "connection_6",
+          "source": {
+            "component_id": "nand_2",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "nand_3",
+            "port_id": "B"
+          }
+        },
+        {
+          "id": "connection_7",
+          "source": {
+            "component_id": "nand_1",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "output_1",
+            "port_id": "IN"
+          }
+        },
+        {
+          "id": "connection_8",
+          "source": {
+            "component_id": "nand_3",
+            "port_id": "OUT"
+          },
+          "target": {
+            "component_id": "output_2",
+            "port_id": "IN"
+          }
+        }
+      ]
+    }
+  }
+}
